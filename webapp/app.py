@@ -143,7 +143,13 @@ def create_app(
             set_worker(None)
             app.state.worker = None
 
-    app = FastAPI(title="Eikon API", version="1.0.0", lifespan=lifespan)
+    # Esquema y consolas de la API solo fuera de producción (o con EIKON_API_DOCS=1).
+    docs_paths = (
+        {"openapi_url": "/openapi.json", "docs_url": "/docs", "redoc_url": "/redoc"}
+        if settings.api_docs
+        else {"openapi_url": None, "docs_url": None, "redoc_url": None}
+    )
+    app = FastAPI(title="Eikon API", version="1.0.0", lifespan=lifespan, **docs_paths)
     from webapp.publications.request_logging import PublicationRequestMiddleware
 
     app.add_middleware(PublicationRequestMiddleware)
@@ -181,6 +187,13 @@ def create_app(
     # ── Auth (JWT en cookie httpOnly) ────────────────────────────────────
     @app.post("/auth/register", status_code=201)
     async def register(payload: RegisterRequest, response: Response) -> dict[str, Any]:
+        # Crea una empresa nueva con owner: en producción solo la habilita el
+        # operador (EIKON_PUBLIC_REGISTRATION=1); no hay flujo de invitación.
+        if not settings.public_registration:
+            raise HTTPException(
+                status_code=403,
+                detail="El registro está cerrado. Pide acceso al administrador de Eikon.",
+            )
         try:
             tenant_slug = validate_slug(payload.tenant_slug)
             user = create_tenant_user(
@@ -432,6 +445,9 @@ def create_app(
     async def spa_fallback(full_path: str) -> Response:
         # Rutas de API/auth inexistentes -> 404 JSON, no HTML.
         if full_path.startswith(("api/", "auth/", "static/", "assets/", "health")):
+            raise HTTPException(status_code=404, detail="not found")
+        # Con la documentación desactivada estas rutas no deben caer al SPA.
+        if full_path in ("openapi.json", "docs", "redoc") or full_path.startswith("docs/"):
             raise HTTPException(status_code=404, detail="not found")
         # Servir un archivo real del build si existe (p.ej. favicon), si no, el SPA.
         if full_path:
