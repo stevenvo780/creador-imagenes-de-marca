@@ -59,6 +59,10 @@ def test_closed_surface_returns_404_and_403(tmp_path):
         response = client.post("/auth/register", json=REGISTER)
         assert response.status_code == 403
         assert "eikon_jwt" not in response.cookies
+        for body in ({}, {"tenant_slug": "x"}):
+            invalid = client.post("/auth/register", json=body)
+            assert invalid.status_code == 403
+            assert "string_too_short" not in invalid.text
         assert client.get("/health").status_code == 200
 
 

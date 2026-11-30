@@ -185,15 +185,18 @@ def create_app(
         return {"status": "ok", "app": "eikon-api", "version": "1.0.0"}
 
     # ── Auth (JWT en cookie httpOnly) ────────────────────────────────────
-    @app.post("/auth/register", status_code=201)
-    async def register(payload: RegisterRequest, response: Response) -> dict[str, Any]:
+    def registration_open() -> None:
         # Crea una empresa nueva con owner: en producción solo la habilita el
         # operador (EIKON_PUBLIC_REGISTRATION=1); no hay flujo de invitación.
+        # Como dependencia corre antes de validar el cuerpo: sin 422 que delate el esquema.
         if not settings.public_registration:
             raise HTTPException(
                 status_code=403,
                 detail="El registro está cerrado. Pide acceso al administrador de Eikon.",
             )
+
+    @app.post("/auth/register", status_code=201, dependencies=[Depends(registration_open)])
+    async def register(payload: RegisterRequest, response: Response) -> dict[str, Any]:
         try:
             tenant_slug = validate_slug(payload.tenant_slug)
             user = create_tenant_user(
