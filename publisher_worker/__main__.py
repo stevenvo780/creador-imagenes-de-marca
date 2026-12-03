@@ -34,7 +34,13 @@ def main():
         }
         result = run_once(client, box, adapters, lambda: int(time.time()))
         # Sin URLs, tokens, cuerpos ni respuestas del proveedor en stdout.
-        print(json.dumps({"state": result["state"], "processed": len(result["results"])}))
+        summary = {"state": result["state"], "processed": len(result["results"])}
+        if result["state"] == "failed":
+            summary["reason"] = result["reason"]
+            summary["http_status"] = result.get("http_status")
+        print(json.dumps(summary))
+        if result["state"] == "failed":
+            raise SystemExit(1)
     except Exception:
         print(json.dumps({"state": "held", "reason": "worker_configuration_or_transport"}))
         raise SystemExit(1) from None

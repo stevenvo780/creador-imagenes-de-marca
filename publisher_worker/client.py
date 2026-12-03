@@ -350,10 +350,15 @@ def run_once(client, outbox, adapters, now) -> dict:
                 claim = client.claim_due()
             except WorkerAPIError as exc:
                 results.append(exc.hold())
-                break
+                return {
+                    "state": "failed",
+                    "reason": "claims_unavailable",
+                    "http_status": exc.status,
+                    "results": results,
+                }
             except Exception:
                 results.append({"state": "held", "reason": "authority_unavailable"})
-                break
+                return {"state": "failed", "reason": "claims_unavailable", "results": results}
             if claim is None:
                 break
             try:

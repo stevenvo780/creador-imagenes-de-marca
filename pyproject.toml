@@ -102,7 +102,7 @@ fail_under = 46
 # ratchet target: 80
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "webapp/tests", "mcp_server/tests"]
+testpaths = ["tests", "webapp/tests", "mcp_server/tests", "publisher_worker/tests"]
 addopts = "-ra -q --strict-markers --strict-config"
 markers = [
   "slow: checks que pueden tardar o invocar suites completas",

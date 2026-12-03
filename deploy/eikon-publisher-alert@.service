@@ -1,0 +1,15 @@
+[Unit]
+Description=Registrar fallo persistente del publicador Eikon %i
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/eikon
+ExecStart=/opt/eikon/.venv/bin/python -m publisher_worker.monitor record-failure %i
+Environment=PYTHONDONTWRITEBYTECODE=1
+StateDirectory=eikon-publisher-alert-%i
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true

@@ -1,0 +1,12 @@
+# Unidad de usuario en Kratos, con el SSH y el bot existentes de Steven.
+[Unit]
+Description=Avisos de fallos y vencimiento del worker Eikon en server2
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/lib/eikon-publisher-watch
+ExecStart=/usr/bin/python3 -m publisher_worker.monitor watch 17 --state %h/.local/state/eikon-publisher-watch/state.json --telegram-env %h/Documentos/red-servidores/.env
+UMask=0077
+NoNewPrivileges=true
+TimeoutStartSec=60

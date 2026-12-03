@@ -3,6 +3,7 @@
 Description=Eikon publisher aislado por empresa %i
 After=network-online.target
 Wants=network-online.target
+OnFailure=eikon-publisher-alert@%i.service
 ConditionPathExists=/etc/eikon/publisher-%i.enabled
 
 [Service]
