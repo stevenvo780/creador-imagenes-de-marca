@@ -1,0 +1,10 @@
+[Unit]
+Description=Revisar cada minuto fallos y vencimiento Eikon
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+Unit=eikon-publisher-watch.service
+
+[Install]
+WantedBy=timers.target
