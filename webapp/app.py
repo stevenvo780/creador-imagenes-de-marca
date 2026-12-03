@@ -38,6 +38,7 @@ from webapp.api.media import router as media_router
 from webapp.api.media_reviews import router as media_reviews_router
 from webapp.api.projects import router as projects_router
 from webapp.api.publication_media import router as publication_media_router
+from webapp.api.publication_pre_dispatch import router as publication_pre_dispatch_router
 from webapp.api.publication_reviewer import router as publication_reviewer_router
 from webapp.api.publication_worker import (
     calendar_router as publication_calendar_router,
@@ -142,7 +143,13 @@ def create_app(
             set_worker(None)
             app.state.worker = None
 
-    app = FastAPI(title="Eikon API", version="1.0.0", lifespan=lifespan)
+    # Esquema y consolas de la API solo fuera de producción (o con EIKON_API_DOCS=1).
+    docs_paths = (
+        {"openapi_url": "/openapi.json", "docs_url": "/docs", "redoc_url": "/redoc"}
+        if settings.api_docs
+        else {"openapi_url": None, "docs_url": None, "redoc_url": None}
+    )
+    app = FastAPI(title="Eikon API", version="1.0.0", lifespan=lifespan, **docs_paths)
     from webapp.publications.request_logging import PublicationRequestMiddleware
 
     app.add_middleware(PublicationRequestMiddleware)
@@ -178,7 +185,17 @@ def create_app(
         return {"status": "ok", "app": "eikon-api", "version": "1.0.0"}
 
     # ── Auth (JWT en cookie httpOnly) ────────────────────────────────────
-    @app.post("/auth/register", status_code=201)
+    def registration_open() -> None:
+        # Crea una empresa nueva con owner: en producción solo la habilita el
+        # operador (EIKON_PUBLIC_REGISTRATION=1); no hay flujo de invitación.
+        # Como dependencia corre antes de validar el cuerpo: sin 422 que delate el esquema.
+        if not settings.public_registration:
+            raise HTTPException(
+                status_code=403,
+                detail="El registro está cerrado. Pide acceso al administrador de Eikon.",
+            )
+
+    @app.post("/auth/register", status_code=201, dependencies=[Depends(registration_open)])
     async def register(payload: RegisterRequest, response: Response) -> dict[str, Any]:
         try:
             tenant_slug = validate_slug(payload.tenant_slug)
@@ -230,6 +247,7 @@ def create_app(
     app.include_router(publication_reviewer_router)
     install_capability_log_filter()
     app.include_router(publication_worker_router)
+    app.include_router(publication_pre_dispatch_router)
     app.include_router(publication_calendar_router)
     app.include_router(publication_delivery_media_router)
     app.include_router(generation_briefs_router)
@@ -430,6 +448,9 @@ def create_app(
     async def spa_fallback(full_path: str) -> Response:
         # Rutas de API/auth inexistentes -> 404 JSON, no HTML.
         if full_path.startswith(("api/", "auth/", "static/", "assets/", "health")):
+            raise HTTPException(status_code=404, detail="not found")
+        # Con la documentación desactivada estas rutas no deben caer al SPA.
+        if full_path in ("openapi.json", "docs", "redoc") or full_path.startswith("docs/"):
             raise HTTPException(status_code=404, detail="not found")
         # Servir un archivo real del build si existe (p.ej. favicon), si no, el SPA.
         if full_path:

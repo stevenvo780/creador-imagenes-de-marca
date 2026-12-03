@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ApiError, beginSessionWork } from "../../api/client";
 import {
   Connection,
   Platform,
@@ -15,12 +16,33 @@ const reasons: Record<string, string> = {
   needs_platform_audit: "Falta acreditar auditoría o revisión de TikTok.",
   blocked_budget: "X permanece bloqueado por gasto no autorizado.",
 };
+const names: Record<Platform, string> = { facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", x: "X" };
 const modes: Record<Platform, string[]> = {
   facebook: ["page", "facebook_login"],
   instagram: ["instagram_login", "facebook_login"],
   tiktok: ["oauth2"],
   x: ["oauth2"],
 };
+function navigateOAuth(
+  authorizationUrl: string,
+  work: ReturnType<typeof beginSessionWork>,
+) {
+  const url = new URL(authorizationUrl);
+  const hosts = [
+    "www.facebook.com",
+    "www.instagram.com",
+    "www.tiktok.com",
+    "twitter.com",
+    "x.com",
+  ];
+  if (
+    url.protocol !== "https:" || url.username || url.password ||
+    !hosts.includes(url.hostname)
+  )
+    throw new Error("OAuth no disponible");
+  work.check();
+  window.location.assign(url.href);
+}
 export function ConnectionPanel({
   connections,
   onRefresh,
@@ -35,10 +57,34 @@ export function ConnectionPanel({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const operation = usePrivateOperation();
+  const onboarding = platform === "tiktok" && mode === "oauth2";
   const create = async () => {
+    const work = beginSessionWork(operation.current.signal);
     setBusy(true);
     setError("");
     try {
+      work.check();
+      const projectIds = projects.split(",").map((p) => Number(p.trim()));
+      if (onboarding) {
+        if (
+          projects.split(",").some((p) => !/^\d+$/.test(p.trim())) ||
+          projectIds.some((id) => !Number.isSafeInteger(id) || id <= 0)
+        )
+          throw new ApiError(422, "Indica IDs de proyectos válidos, mayores que cero y separados por coma.");
+        const result = await publicationRequest<{ authorization_url: string }>(
+          "/oauth/onboarding/start",
+          "POST",
+          {
+            platform: "tiktok",
+            api_mode: "oauth2",
+            project_ids: projectIds,
+            redirect_uri: window.location.origin + "/api/v1/publications/oauth/callback",
+          },
+          work.signal,
+        );
+        navigateOAuth(result.authorization_url, work);
+        return;
+      }
       await publicationRequest(
         "/connections",
         "POST",
@@ -46,21 +92,25 @@ export function ConnectionPanel({
           platform,
           api_mode: mode,
           remote_id: remote,
-          project_ids: projects.split(",").map((p) => Number(p.trim())),
+          project_ids: projectIds,
         },
-        operation.current.signal,
+        work.signal,
       );
+      work.check();
       onRefresh?.();
     } catch (e) {
-      if (!isAbort(e)) setError(errorMessage(e));
+      if (!work.signal.aborted && !isAbort(e)) setError(errorMessage(e));
     } finally {
-      if (!operation.current.signal.aborted) setBusy(false);
+      if (!work.signal.aborted) setBusy(false);
+      work.finish();
     }
   };
   const connect = async (c: Connection) => {
+    const work = beginSessionWork(operation.current.signal);
     setBusy(true);
     setError("");
     try {
+      work.check();
       const result = await publicationRequest<{ authorization_url: string }>(
         "/oauth/start",
         "POST",
@@ -70,33 +120,20 @@ export function ConnectionPanel({
           redirect_uri:
             window.location.origin + "/api/v1/publications/oauth/callback",
         },
-        operation.current.signal,
+        work.signal,
       );
-      const url = new URL(result.authorization_url);
-      const hosts = [
-        "www.facebook.com",
-        "www.instagram.com",
-        "www.tiktok.com",
-        "twitter.com",
-        "x.com",
-      ];
-      if (
-        url.protocol !== "https:" ||
-        url.username ||
-        url.password ||
-        !hosts.includes(url.hostname)
-      )
-        throw new Error("OAuth no disponible");
-      window.location.assign(url.href);
+      navigateOAuth(result.authorization_url, work);
     } catch (e) {
-      if (!isAbort(e)) setError(errorMessage(e));
+      if (!work.signal.aborted && !isAbort(e)) setError(errorMessage(e));
     } finally {
-      if (!operation.current.signal.aborted) setBusy(false);
+      if (!work.signal.aborted) setBusy(false);
+      work.finish();
     }
   };
   return (
-    <section aria-labelledby="accounts-heading">
-      <h2 id="accounts-heading">Cuentas y requisitos</h2>
+    <section className="pub-accounts" aria-labelledby="accounts-heading">
+      <h2 id="accounts-heading">Cuentas de la empresa</h2>
+      <p>Conectar una cuenta permite revisar sus permisos. Cada envío necesita su propia decisión y requisitos.</p>
       {error && <p role="alert">{error}</p>}
       {!connections.length && (
         <p>
@@ -108,22 +145,21 @@ export function ConnectionPanel({
         {connections.map((c) => (
           <li key={c.id}>
             <h3>{c.remote_name || c.remote_id}</h3>
-            <p>
-              {c.platform} · {c.remote_id} · cuenta {c.id}
-            </p>
-            <p>Proyectos: {c.project_ids.join(", ")}</p>
-            <p>
-              {c.status === "active" ? "Conexión activa" : "Conexión retenida"}
-            </p>
+            <p className="pub-account-status">{names[c.platform]} · {c.expires_at && c.expires_at <= Date.now() / 1000 ? "Conexión vencida" : c.status === "active" ? "Conectada" : "Conexión pendiente o retenida"}</p>
             {c.expires_at && (
               <p>Vence: {new Date(c.expires_at * 1000).toLocaleString()}</p>
             )}
+            <details>
+              <summary>Permisos y datos de la cuenta</summary>
+              <p>ID remoto: {c.remote_id} · Cuenta {c.id}</p>
+              <p>Proyectos autorizados: {c.project_ids.join(", ")}</p>
             <p>
               Permisos:{" "}
               {c.scopes.length
                 ? c.scopes.join(", ")
                 : "Sin permisos comprobados"}
             </p>
+            </details>
             {c.hold_reason && <p>{reasons[c.hold_reason] || c.hold_reason}</p>}
             {c.platform === "tiktok" && (
               <p>
@@ -137,6 +173,10 @@ export function ConnectionPanel({
             </Button>
           </li>
         ))}
+        {(Object.keys(names) as Platform[]).filter(p => !connections.some(c => c.platform === p)).map(p => <li key={p} className="pub-account-unconnected">
+          <h3>{names[p]}</h3><p>Sin conectar</p>
+          <p>Añade una cuenta de esta red para iniciar su conexión.</p>
+        </li>)}
       </ul>
       <details>
         <summary>Añadir cuenta para varios proyectos</summary>
@@ -170,7 +210,7 @@ export function ConnectionPanel({
                 ))}
               </select>
             </label>
-            <label>
+            {!onboarding && <label>
               ID remoto de cuenta
               <input
                 value={remote}
@@ -178,7 +218,7 @@ export function ConnectionPanel({
                 pattern="[A-Za-z0-9_-]{1,128}"
                 onChange={(e) => setRemote(e.target.value)}
               />
-            </label>
+            </label>}
             <label>
               Proyectos autorizados (IDs separados por coma)
               <input
@@ -189,8 +229,9 @@ export function ConnectionPanel({
               />
             </label>
             <p>
-              Una sola cuenta canónica puede servir a varios productos. Añadirla
-              no verifica permisos: completa después OAuth.
+              {onboarding
+                ? "TikTok identificará tu cuenta al autorizar su conexión. Una sola cuenta puede servir a varios proyectos."
+                : "Una sola cuenta canónica puede servir a varios productos. Añadirla no verifica permisos: completa después OAuth."}
             </p>
             <Button type="submit">Añadir cuenta</Button>
           </fieldset>

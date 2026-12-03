@@ -1,9 +1,36 @@
 # Meta: Eikón como centro de marca y publicaciones
 
 Creada por instrucción del operador el **11 de octubre de 2026**, America/Bogota.
-Estado de trabajo: **plan aprobado; implementación con subagentes en curso**.
+Estado inicial al 11 de octubre: **plan aprobado; implementación con subagentes en curso**.
 La entrega de identidad y galería se conserva; el objetivo completo sigue pendiente. La meta del chat es el seguimiento principal; este documento
 conserva requisitos, avances y evidencia del repositorio.
+
+## Estado vigente — 28 de octubre, 22:18 UTC
+
+Actualización del traspaso; la auditoría social conserva el corte de las 22:00 UTC.
+
+**Meta global incompleta y bloqueada.** Prizma25Oct, Práxis26Oct y Érgon27Oct
+se publicaron automáticamente en Facebook Systems, Facebook Humanizar e
+Instagram: nueve entregas originales comprobadas por Graph/CDN, archivos
+inspeccionados y revisión independiente local acotada. No hubo reenvíos durante
+esta auditoría. Las otras46entregas y ocho grupos comparables permanecen iguales.
+
+**El seguimiento que reactivaba este chat fue eliminado por petición expresa
+del operador el 28 de octubre. No recrearlo automáticamente.** El timer del
+publicador de server2 quedó sin modificar y activo. Su reserva original alcanza
+Systems28Oct, News29Oct y Sinergia30Oct: nueve filas retenidas por frecuencia,
+sin inicio en el snapshot actual. El timer no genera nuevo contenido.
+
+El operador confirmó el destino **Cauce**. El encargo durable se remitió a Argos
+(mensaje `6e777f0b-6802-44fe-b8e0-b30d7a0e6048`); su primera lectura de recibo
+es `accepted`, sin respuesta ni ejecución acreditadas. La confirmación del
+destino y el envío no acreditan una migración activada. Ver el
+[traspaso y auditoría del 28 de octubre](TRASPASO-AGENTES-PUBLICACIONES-2026-10-28.md).
+Los estados fechados posteriores de este documento conservan historia, incluida
+la antigua instrucción de mantener el seguimiento activo, sustituida por esta
+petición humana. Brave ausente, X/TikTok y control total del perfil Facebook
+Humanizar conservan pendientes. Planificación de17productos no acredita su
+recurrencia en cinco destinos.
 
 ## Resultado esperado
 
@@ -619,3 +646,363 @@ real, trabajador, publicación por cuenta/formato y segundo ciclo sin POST.
 Bitwarden sigue bloqueado; server2 no tiene ffmpeg/ffprobe y sudo requiere
 intervención. X sigue sin gasto; TikTok necesita los requisitos externos
 actuales. Producción continúa en su versión anterior y la meta sigue pendiente.
+
+## Revisión final y correcciones en curso
+
+La revisión del candidato `84db9f2` encontró tres problemas importantes:
+editar una pieza no retenía su versión anterior; OAuth impedía activar fotos
+de TikTok; un inventario legítimamente vacío no habilitaba una cuenta nueva.
+Se corrigen en una sola ronda con pruebas de sus recorridos completos y una
+revisión posterior del cambio. También se limita el crecimiento por campaña,
+se cargan previews bajo demanda y se distingue una retirada en el calendario.
+
+El informe revisó en profundidad las fronteras del centro de publicaciones;
+su cobertura de la galería anterior, recursos, lockfile y pruebas fue parcial.
+No constituye una aprobación exhaustiva de toda la rama. Los gates reales
+de la tarea10 permanecen pendientes; no se activó el trabajador diario.
+
+Las cinco correcciones quedaron en `a4389e898bb34bed876616afc052fd9499664dae`.
+Su revisión independiente aprobó el delta completo, sin hallazgos nuevos.
+La ejecución afectada conservó 873 PASS y nueve fallos de fixtures antiguos;
+tras reparar esos consumidores, campañas y consentimiento dieron128 PASS.
+No se suman esas corridas ni se presentan como una nueva suite global verde.
+Interfaz:16 pruebas y build correctos; lint de archivos propios y seis fuentes
+de tipos correctos, con la nota heredada de jinja2 conservada.
+
+Nuevo clon de la base respaldada:14→42 tablas, ocho entradas de migración
+previstas, datos originales preservados, segundo init estable y cero permisos
+o sustituciones creados por defecto.
+
+## Despliegue comprobado, 12 de octubre
+
+La imagen del código `a4389e898bb34bed876616afc052fd9499664dae` está desplegada
+en `eikon-00061-6lk`, con el 100 % del tráfico. Digest OCI:
+`sha256:9eef3179f126238b288b71da071b86db3e5949459e2e41b99783b9717d420e4e`.
+Sólo cambió la imagen del servicio; configuración restante e IAM se conservaron.
+El contenedor aislado comprobó migraciones, rutas y redacción con el formatter
+real. Los tres orígenes públicos sirven exactamente la nueva SPA. La sesión
+API propia de Humanizar comprobó perfil, política, conexiones y overview con
+HTTP 200; esto no acredita la sesión del navegador ni publicación social.
+
+La exclusión de logs se limita a solicitudes gestionadas de callback/media y
+Referer sensibles de este servicio. Su primera calificación sintética conserva
+un resultado negativo: dos entradas stdout contienen un marcador añadido a
+la query ordinaria de /health. La prueba discriminante, con el marcador sólo
+en Referer, obtiene cero entradas sensibles y dos entradas de control normal;
+también se observan diez diagnósticos redactados de callback/media. No demuestra
+filtración del Referer. Esta prueba sintética pasa, pero los recorridos reales
+de sesión, descarga, revocación y errores todavía deben verificarse. La ingestión
+del diagnóstico JSON INFO propio tampoco quedó acreditada.
+
+El trabajador de server2, sus autorizaciones dedicadas, la evaluación IA real
+y las publicaciones por cuenta/formato permanecen pendientes. No se activó
+ningún timer ni se enviaron nuevas publicaciones durante este despliegue.
+X conserva el bloqueo de presupuesto; TikTok requiere habilitación real del
+proveedor. La meta completa sigue abierta.
+
+
+## Operación recurrente: 18 de octubre, Agora y reserva de contenido
+
+La meta global continúa **incompleta y bloqueada**: falta acreditar recurrencia
+en las cinco cuentas y cobertura de los17 productos. El timer17 permanece
+habilitado y ejecuta únicamente entregas elegibles bajo política2; no genera
+contenido por sí mismo.
+
+Agora18Oct se publicó automáticamente en Facebook Systems, Facebook Humanizar
+e Instagram mediante la invocación `3f6a2cdd63f246398ac35f5cb77f975e`,
+22:45:01–22:45:41Bogotá. Las entregas17/18/19 quedaron published. Los tres GET
+Graph del lector de imágenes confirmaron autor, caption exacto, ID y fecha;
+las tres descargas CDN anónimas dieron200. Se inspeccionaron los dos archivos
+distintos y la referencia: las dos copias Facebook son idénticas en bytes,
+conservan composición, logo y pie Humanizar. Esta evidencia es API/CDN y
+visualización de archivos; no demuestra la vista autenticada en Brave.
+
+Tres barridos automáticos idle0 íntegros quedaron entre dos snapshots PG con
+cinco tablas seleccionadas de tenant17 idénticas. Esa comparación, correlacionada
+con run_once/CLI y12 fuentes runtime coincidentes, sustenta cero POST social
+extra de esos procesos; no es un contador global, lectura directa del outbox
+ni igualdad de toda la base. El ticket Instagram4 quedó revocado en ACK;
+no se solicitó su misma URL raw ni se midió la descarga de Meta.
+La revisión independiente terminó PASS acotado:309 aserciones locales y12
+pins recalculados, sin extender el resultado a las cinco cuentas o envíos futuros.
+
+La reserva de contenido de Meta ahora alcanza el24Oct, siempre22:45–23:45Bogotá:
+
+| Día | Producto | Entregas | Estado observado, todavía sin publicar |
+| --- | --- | --- | --- |
+|19Oct|Chrónos|20/21/22|scheduled, sin inicio|
+|20Oct|Koinonía|23/24/25|held por frequency_limit, sin inicio|
+|21Oct|Cauce|26/27/28|held por frequency_limit, sin inicio|
+|22Oct|Aletheia|29/30/31|held por frequency_limit, sin inicio|
+|23Oct|Apothḗke|32/33/34|held por frequency_limit, sin inicio|
+|24Oct|Gravitatoria|35/36/37|held por frequency_limit, sin inicio|
+
+Cada una de las cinco incorporaciones tuvo evaluación editorial IA real de
+sus contratos exactos, inspección de materiales y revisión independiente
+acotada. Son conversiones JPEG de composiciones Codex existentes: se conservan
+PNG originales, referencias y paraguas Humanizar. La aprobación owner de la
+galería continúa pendiente y separada de la decisión editorial de publicación.
+Los estados se verificaron en PG; las fechas futuras no son prueba de envío.
+La retención de frecuencia se reevalúa sobre la misma fila al vencer su fecha:
+no se recrean revisiones, cambian fechas ni eliminan guardas para forzar envíos.
+Veinticuatro horas entre fechas programadas no garantizan elegibilidad futura.
+
+Brave sigue ausente del inventario disponible; no se utilizó Chrome. X y TikTok
+continúan sin nuevas programaciones posteriores al15Oct confirmadas, y siguen
+pendientes las intervenciones ya solicitadas para Brave/TikTok Developers.
+X conserva cero gasto. Facebook Humanizar permite publicar con acceso a tareas,
+pero no tiene resuelta la edición del logo/datos de perfil. News carece de pieza
+propia en la galería capturada; los otros productos pendientes requieren ciclos
+reales. Se mantienen retenidos el vídeo Instagram10 y la revisión con audio11.
+El heartbeat diario21:45Bogotá permanece activo; recibos, límites y revisiones
+se detallan en `docs/PRUEBAS-PUBLICACIONES-2026-10-12.md`.
+
+## Reserva ampliada: corte19Oct22:25Bogotá
+
+La lectura real de PG contiene55 entregas. Conserva las37 filas anteriores y
+los13 grupos seleccionados de autoridad, contratos, medios e historial; Chrónos
+20/21/22 continúa scheduled y sin inicio, antes de su ventana22:45–23:45.
+Las33 entregas futuras23–55 están held/frequency_limit y sin inicio, intento,
+claim, lease ni resultado. La reserva de Meta alcanza ahora el30Oct:
+
+| Fecha22:45–23:45Bogotá | Producto | Entregas nuevas |
+| --- | --- | --- |
+|25Oct|Prizma|38/39/40|
+|26Oct|Práxis|41/42/43|
+|27Oct|Érgon|44/45/46|
+|28Oct|Humanizar Systems|47/48/49|
+|29Oct|Humanizar News|53/54/55|
+|30Oct|Sinergia|50/51/52|
+
+Cada contrato exacto recibió evaluación editorial IA real de seis criterios,
+materiales vistos y revisión independiente local acotada. Prizma, Práxis y
+Érgon utilizan conversiones técnicas de composiciones Codex existentes. Systems,
+News y Sinergia incorporan tres escenas nuevas del generador integrado de Codex,
+con composición nativa, referencias y bytes de logos conservados. No se usó
+Google AI, una API de generación facturable ni otra cuenta. La pieza antigua
+de prueba de Systems se excluyó; News ya tiene pieza propia institucional,
+sin funciones de producto inventadas. Sinergia conserva la composición histórica
+y usa una escena nueva para este ciclo.
+
+Los contenidos futuros cubren la planificación de los17 productos junto con el
+histórico, pero no acreditan publicaciones ni recurrencia de los17. La aprobación
+owner de galería sigue pendiente y separada de las decisiones editoriales.
+La fecha futura y el estado eligible de un candidato tampoco sustituyen el
+estado mutable held de su entrega. El timer está activo, con12 fuentes runtime
+cotejadas; sólo despacha filas que superen los requisitos vigentes al claim.
+La meta global sigue **incompleta y bloqueada** por la cobertura pendiente,
+Brave ausente y los accesos/requisitos ya preguntados de X/TikTok. No se usaron
+Chrome ni IAB como sustitutos ni se repitieron publicaciones históricas.
+
+### Chrónos19Oct: envío automático y verificación remota
+
+La invocación automática `2a5a15f297e546aca1a34c5907c3fb6d` ejecutó las tres
+entregas20/21/22 entre22:45:06 y22:46:45Bogotá, completed_sweep3/exit0.
+Graph confirmó los tres identificadores, autor, texto exacto y fecha; las tres
+descargas CDN anónimas dieron200. Se vieron realmente ambas imágenes distintas,
+el original y la referencia. Las copias Facebook son idénticas entre sí;
+logo, composición y pie Humanizar se conservaron. Es evidencia API/CDN y
+archivos, sin atribuir una vista autenticada de Brave.
+
+- Facebook Systems: https://www.facebook.com/122127579183283523/posts/122128124091283523
+- Facebook Humanizar: https://www.facebook.com/1008644758939132/posts/1016657021471239
+- Instagram humanizar.news: https://www.instagram.com/p/Des5gagDfPK/
+
+La meta global permanece incompleta: esta evidencia acredita el ciclo de
+Chrónos en esos tres destinos; no sustituye recurrencia de X/TikTok, los17
+productos publicados, aprobación owner de galería ni edición del perfil de
+Facebook Humanizar.
+
+El seguimiento de Chrónos conserva las otras52 entregas y13 grupos de datos
+seleccionados. Tres barridos idle0 completos quedaron entre dos snapshots PG
+con cinco tablas iguales; correlacionados con run_once/CLI y los12 pins runtime
+medidos antes del envío, sustentan cero POST social adicional de esos procesos.
+No es un contador global ni comparación de toda la base. La reserva futura
+23–55 sigue held y sin inicio. Ticket Instagram5 revocado en ACK, sin medición
+de su fetch ni GET posterior de la misma URL raw.
+
+La revisión independiente de Chrónos terminó PASS acotado, sin P1/P2 en esas
+correlaciones:42 fuentes recalculadas y medios realmente vistos. Conserva
+los límites API/CDN/archivos, la medición runtime anterior a la ventana y la
+meta global bloqueada. El siguiente ciclo existente es Koinonía20Oct22:45,
+con las mismas entregas23/24/25; no hay que recrearlo.
+
+
+## Corte del 21 de octubre — Koinonía20Oct verificada en Meta
+
+El timer existente publicó las mismas entregas23/24/25 en la invocación
+`0bf0d36267514668ba8b9bec0bfb2dce`,22:46:09–22:46:46Bogotá, con tres
+resultados publicados y exit0. El primer tick22:45 fue idle0; no se adelantó
+el envío ni hubo start manual. Graph confirmó tres posts y las descargas CDN
+anónimas200 mostraron el logo y composición correctos frente al original y
+referencia oficial. La fecha y el enlace proceden del proveedor, mientras
+published_at_utc/permalink continúan nulos en los recibos PG.
+
+- Facebook Systems: https://www.facebook.com/122127579183283523/posts/122128210719283523
+- Facebook Humanizar: https://www.facebook.com/1008644758939132/posts/1017574441379497
+- Instagram humanizar.news: https://www.instagram.com/p/DeveaqZFRd9/
+
+Las otras52 entregas y13 grupos seleccionados se conservaron. Cinco barridos
+idle0 completos quedaron entre dos snapshots de cinco tablas idénticas; junto
+con las fuentes y12 pins medidos antes de la ventana sustentan cero POST social
+adicional de esos procesos, sin extenderlo a tráfico global o toda la base.
+TicketIG6 revocado en ACK, sin GET posterior de su misma URLraw ni medición del
+fetch de Meta. Las protecciones de IG10, intento4, vídeo2 y Graf vencido siguen
+intactas. El detalle reproducible y hashes están en el registro de pruebas.
+
+La reserva original26–55 conserva10ciclos Meta para21–30Oct, held/frequency_limit
+sin inicio ni claim. Cauce21Oct22:45–23:45Bogotá es el próximo: se observan las
+mismas entregas26/27/28, sin recrear o mover fechas. La planificación de17
+productos no acredita17 publicados, cinco destinos o recurrencia indefinida.
+Brave sigue ausente; X/TikTok y el control total del perfil Facebook Humanizar
+mantienen las intervenciones ya preguntadas. No se usaron Chrome/IAB como
+sustitutos ni se amplió el gasto. La meta global permanece bloqueada e incompleta.
+
+
+La revisión independiente de Koinonía terminó PASS acotado sin P1/P2 abiertos:
+46fuentes recalculadas y2041comprobaciones mecánicas, con los dos CDN, original
+y referencia realmente vistos. No se amplía a una nueva consulta upstream,
+Brave, fetch de Meta, tráfico global, todaDB, cinco destinos o17productos. Se
+conservan la evidencia y las preguntas humanas pendientes, sin nuevos envíos.
+
+
+### Cauce21Oct: ejecución automática y verificación del22Oct
+
+El timer publicó las entregas26/27/28 dentro de su ventana original; no hubo
+start manual, fechas nuevas ni reenvíos. Los barridos22:45/22:46 fueron idle0.
+La invocación2394feab3c0047c294dc1ead9c865f97,22:47:03–22:48:44Bogotá, terminó
+completed_sweep3. GraphGET200 confirmó las dos páginas Facebook y humanizar.news
+con autor, caption y fecha exactos. Se descargaron tres CDN y se vieron las dos
+imágenes distintas con el original y logo, conservando texto y pie Humanizar.
+Es comprobación API/CDN/archivos, sin interfaz Brave. Los enlaces y hashes están
+en el registro de pruebas.
+
+Las otras52entregas y13grupos seleccionados se conservaron. La correlación del
+envío usa PRE→POST2: POST1 ya tenía tres ACK pero antecedía al FINISH por1.06s.
+POST1→POST2 sólo compara cinco tablas idénticas y cinco procesos idle0 completos.
+La evidencia sustenta cero POST social adicional de esos idle, sin extenderlo
+a tráfico global, todaDB, outbox o el tramo final de la invocación publicada.
+IGticket7 se revocó en ACK, sin GET de su misma URLraw ni medición del fetch de
+Meta. Las protecciones deIG10, intento4, vídeo2 y Graf vencido siguen intactas.
+La revisión independiente LOCAL terminó PASS acotado, sin P1/P2 nuevos, con
+2370 comprobaciones y 89 fuentes recalculadas. Vio los dos CDN, original y
+referencia; no hizo upstream ni ejecutó operadores originales. El PASS conserva
+los límites anteriores y no acredita cinco destinos, 17productos o envíos futuros.
+
+La reserva29–55 conserva nueve ciclos Meta22–30Oct held/frequency_limit,
+sin inicio ni claim. Aletheia22Oct22:45–23:45Bogotá es el próximo. La planificación
+de17productos no acredita17publicados, cinco destinos o recurrencia indefinida.
+Brave sigue ausente y se conservan las intervenciones humanas pendientes.
+No se usaron Chrome/IAB como sustitutos ni se amplió el gasto. El seguimiento
+diario sigue activo y la meta global permanece bloqueada e incompleta.
+
+
+### Aletheia22Oct: publicación verificada el24Oct sin reenvío
+
+El timer publicó29/30/31 en22Oct22:48–22:49Bogotá, invocación
+f9cc60bc9e5a4a44b9d361ca672aeb4c completed_sweep3/exit0. GraphGET200 confirmó
+las dos páginas Facebook e Instagram humanizar.news con autor, caption y
+fechas correctos. Los tres CDN devolvieron200; se vieron dos imágenes distintas
+frente al original y logo, con textos y pieHumanizar intactos. La verificación
+se recuperó por lecturas el24Oct después de una interrupción de la observación;
+no hubo start manual ni reenvío. Los enlaces y hashes están en el registro de
+pruebas. Es evidencia API/CDN/archivos, sin interfaz Brave ni medición del fetch
+de Meta o GET de la misma URLraw del ticket8, revocado en ACK.
+
+Otras52entregas y13grupos seleccionados se conservaron. Siete procesos idle0
+completos quedaron entre dos snapshots del24Oct de cinco tablas idénticas;
+la correlación sólo sustenta cero POST social adicional de esos procesos,
+sin extenderlo a todaDB, outbox directo o tráfico global. Se conservan todas
+las protecciones y límites históricos. La meta global de cinco destinos y17
+productos sigue bloqueada e incompleta.
+
+La revisión independiente de Aletheia terminó PASS acotado, sin P1/P2, con33
+fuentes recalculadas y cuatro imágenes vistas. No hizo upstream ni amplía los
+límites anteriores. La reserva restante original32–55 corresponde a ocho ciclos
+Meta23–30Oct. Apothḗke23Oct22:45–23:45Bogotá conserva sus mismas filas32/33/34;
+se verificaron59condicionesPG,12pins, perfil/cuotaIGGET200 y media55 exacta por
+generación1792379277124580. El observador readonly revisado quedó vivo con
+recibo de inicio24Oct03:03:59UTC; espera la ventana original, sin iniciar worker
+ni repetir envíos. Esta preparación todavía no demuestra la publicación de
+Apothḗke. Brave continúa ausente y se conservan las preguntas humanas pendientes.
+
+
+### Apothḗke, 23 de octubre: publicación automática y verificación
+
+El timer publicó las mismas entregas 32/33/34 a las 22:49 de Bogotá, dentro
+de la ventana original y después del límite de frecuencia. La invocación
+`fa87205894ef4980aafef8178f54bfa5` terminó con tres entregas procesadas y
+salida 0. Graph respondió 200 para las dos páginas de Facebook e Instagram,
+con autor, texto y fechas correctos. Las tres descargas públicas de imágenes
+respondieron 200. La inspección de los dos archivos distintos contra el
+original y la referencia compartida confirmó el logo, los textos y el pie de
+Humanizar. Los enlaces y hashes están en el registro de pruebas.
+
+Es evidencia de API, CDN y archivos inspeccionados. No se comprobó la interfaz
+de Brave, el volumen descargado por Meta ni la respuesta de la misma URL del
+ticket 9, revocado en el ACK. No hubo inicio manual, reenvío o cambio de fechas,
+guardas o política.
+
+El observador de sólo lectura completó sus fases y terminó con salida 0. Se
+conservaron las otras 52 entregas y 13 grupos seleccionados. Cuatro procesos
+completos sin entregas y cinco tablas seleccionadas iguales sustentan que
+esos procesos no añadieron publicaciones. Este resultado no mide todo el
+tráfico, toda la base de datos ni directamente el outbox. Las protecciones
+históricas siguen intactas.
+
+La reserva original de entregas 35–55 tiene siete ciclos de Meta, del 24 al
+30 de octubre, retenidos por frecuencia y sin inicio o claim. Gravitatoria
+conserva las filas 35/36/37 y su ventana del 24 de octubre, 22:45–23:45 de
+Bogotá. La planificación de 17 productos sigue sin acreditar su publicación
+recurrente o los cinco destinos. Brave no aparece conectado; X y TikTok
+conservan las intervenciones humanas pendientes. El seguimiento diario sigue
+activo y la meta global continúa bloqueada e incompleta.
+
+La revisión independiente local de las publicaciones reales terminó con PASS
+acotado y sin P1/P2 abiertos. Incluye inspección propia de cuatro imágenes y
+reconstrucción de contratos, snapshots y journal. El informe y su manifiesto
+están identificados por SHA en el registro de pruebas. La revisión conserva
+los límites de API, archivos y código medido antes de la ventana; no acredita
+Brave, tráfico global o el conjunto de cinco destinos y 17 productos.
+
+
+### Gravitatoria, 24 de octubre: tres publicaciones verificadas y límite del journal
+
+El timer publicó las entregas originales 35/36/37 a las 22:49–22:50 de Bogotá,
+dentro de la ventana 22:45–23:45 y respetando la frecuencia. La invocación
+`c8a63e3ddf604fb984084a966cac1de9` terminó con tres entregas procesadas y
+salida normal. Graph confirmó autor, texto y fechas de las dos páginas de
+Facebook e Instagram. Las tres imágenes públicas respondieron 200; la
+inspección del original, la referencia y los dos CDN distintos confirmó
+logo, textos, composición y pie de Humanizar. Los enlaces y hashes constan
+en el registro de pruebas. No hubo inicio manual ni reenvío.
+
+Es evidencia de API, CDN y archivos inspeccionados, sin interfaz Brave.
+El ticket 10 de Instagram se revocó en el ACK; no se probó su misma URL raw
+ni se midió la descarga de Meta. La reserva original del 25 al 30 de octubre
+conserva seis ciclos y 18 entregas retenidas por frecuencia, sin inicio o claim.
+El próximo es Prizma, con sus mismas filas 38/39/40 y ventana 22:45–23:45.
+
+El observador terminó cerrado al fallar su comparador local: una salida
+`idle/0` anterior al primer snapshot posterior no conserva identificador de
+invocación. No se atribuye por proximidad horaria ni se presenta ese comparador
+como aprobado. Las lecturas remotas ya terminadas se conservaron sin repetir.
+Las publicaciones verificadas y ese límite de trazabilidad son resultados
+distintos. El suplemento local posterior conserva las otras 52 entregas y
+13 grupos; valida cinco procesos completos con ID dentro de dos snapshots
+de cinco tablas iguales. La correlación con run_once/CLI sustenta cero POST
+social adicional de esos cinco procesos, sin atribuir la salida sin ID ni
+ampliar la conclusión a todo el journal, el tráfico o la base de datos.
+El fallo original y el defecto de metadata permanecen documentados.
+
+Brave sigue sin aparecer conectado. Las intervenciones pendientes de X, TikTok y
+control total de la página Humanizar se conservan, sin nuevas solicitudes
+duplicadas. La meta de recurrencia en cinco destinos y 17 productos sigue
+bloqueada e incompleta; el seguimiento diario permanece activo y sin gasto nuevo.
+
+La revisión independiente REAL cerró PASS acotado para las tres publicaciones
+y los cinco idle completos. La observación de metadata permanece abierta y
+el collector/correlador original conserva su fallo. El informe y manifiesto
+fijan 95 archivos, 11 fuentes y seis inspecciones visuales propias; sus hashes
+están en el registro de pruebas. No acredita el journal completo, Brave,
+tráfico global, descarga de Meta o el conjunto de cinco destinos y 17 productos.

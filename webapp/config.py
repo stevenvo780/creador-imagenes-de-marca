@@ -38,6 +38,29 @@ def _get_job_timeout() -> int:
     return int(os.environ.get("EIKON_JOB_TIMEOUT", "600"))
 
 
+def _is_production() -> bool:
+    env = os.environ.get("EIKON_ENV", os.environ.get("ENVIRONMENT", "")).lower()
+    return env in ("prod", "production")
+
+
+def _flag(name: str) -> bool:
+    """Flag 0/1; sin valor explícito queda abierto en dev/test y cerrado en producción."""
+    value = os.environ.get(name)
+    if value is None:
+        return not _is_production()
+    return value.strip() == "1"
+
+
+def _get_public_registration() -> bool:
+    """POST /auth/register crea empresa + owner sin autenticación: cerrado en producción."""
+    return _flag("EIKON_PUBLIC_REGISTRATION")
+
+
+def _get_api_docs() -> bool:
+    """/openapi.json, /docs y /redoc: cerrados en producción salvo EIKON_API_DOCS=1."""
+    return _flag("EIKON_API_DOCS")
+
+
 def _get_db_url() -> str | None:
     """Lee DATABASE_URL del env.
 
@@ -62,6 +85,8 @@ class Settings:
     cookie_secure: bool = field(default_factory=_get_cookie_secure)
     max_concurrent_jobs: int = field(default_factory=_get_max_concurrent_jobs)
     job_timeout_seconds: int = field(default_factory=_get_job_timeout)
+    public_registration: bool = field(default_factory=_get_public_registration)
+    api_docs: bool = field(default_factory=_get_api_docs)
     publication_vault_key: str | None = field(
         default_factory=lambda: os.environ.get("EIKON_PUBLICATION_VAULT_KEY"), repr=False
     )

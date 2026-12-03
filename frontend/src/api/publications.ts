@@ -174,7 +174,7 @@ export async function publicationRequest<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   if (
-    !/^\/(overview|campaigns(?:\?.*|\/\d+\/revisions)?|calendar(?:\?.*|\/deliveries\/\d+\/cancel)?|connections|policy|deliveries\/\d+|revisions\/\d+\/(?:creator-info|consent)|consents\/\d+|oauth\/start)$/.test(
+    !/^\/(overview|campaigns(?:\?.*|\/\d+\/revisions)?|calendar(?:\?.*|\/deliveries\/\d+\/cancel)?|connections|policy|deliveries\/\d+|revisions\/\d+\/(?:creator-info|consent)|consents\/\d+|oauth\/(?:start|onboarding\/start))$/.test(
       path,
     )
   )
@@ -189,6 +189,11 @@ export async function publicationRequest<T>(
       signal: work.signal,
       headers: { "Content-Type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }).catch((error: unknown) => {
+      work.check();
+      if (error instanceof TypeError)
+        throw new ApiError(0, "No se pudo conectar con el servidor. Revisa tu conexión y vuelve a intentarlo.");
+      throw error;
     });
     work.check();
     if (res.status === 204) return undefined as T;
@@ -204,6 +209,10 @@ export async function publicationRequest<T>(
         429: "El proveedor limitó las solicitudes. Intenta más tarde.",
       };
       const causes: Record<string, string> = {
+        campaign_revision_limit:
+          "Esta campaña alcanzó 100 revisiones. Crea otra campaña para continuar; el historial se conserva.",
+        revision_superseded:
+          "Esta revisión ya fue sustituida. Actualiza y edita su revisión vigente.",
         needs_platform_audit:
           "Falta evidencia privada de dominio, revisión de contenido o auditoría de TikTok.",
         creator_info_required:
@@ -291,6 +300,8 @@ export const revise = (
     `/campaigns/${revision.campaign_id}/revisions`,
     "POST",
     {
+      supersedes_revision_id: revision.id,
+      supersedes_contract_hash: revision.contract_hash,
       media_id: revision.media.id,
       media_kind: revision.media.kind,
       caption,
