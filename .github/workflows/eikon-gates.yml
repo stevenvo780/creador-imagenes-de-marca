@@ -41,7 +41,7 @@ jobs:
 
       - name: Coverage — pytest
         run: |
-          python -m pytest --cov --cov-report=term-missing tests/ webapp/tests/
+          python -m pytest --cov --cov-report=term-missing tests/ webapp/tests/ publisher_worker/tests/
 
       - name: Test — Custom suite
         run: make test
