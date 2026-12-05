@@ -98,7 +98,7 @@ body::after {
 .logo-block img,
 .logo-block [data-isotype-container],
 .logo-block svg {
-  width: 100%; height: 100%; object-fit: contain;
+  display: block; width: 100%; height: 100%; object-fit: contain;
   position: relative; z-index: 2;
 }
 
@@ -156,7 +156,7 @@ body[data-variant="v2_compact"] .v2-only { display: inline; }
 <main class="asset">
 
   <!-- Logo isotipo (vacío — el injector mete <img>) -->
-  <span class="logo-block" data-isotype-container></span>
+  <div class="logo-block"><span data-isotype-container></span></div>
 
   <span class="divider"></span>
 

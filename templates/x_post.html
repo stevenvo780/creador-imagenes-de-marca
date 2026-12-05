@@ -69,7 +69,7 @@ body { background: var(--bg); color: var(--texto); font-family: var(--font-cuerp
   padding-bottom: var(--space-3);
 }
 .brand { display: flex; align-items: center; gap: var(--space-2); }
-.symbol { font-size: var(--type-2xl); line-height: 1; font-weight: 800;
+.symbol { font-size: var(--type-2xl); line-height: 1.2; font-weight: 800;
   background: linear-gradient(135deg, var(--acento), var(--acento-2));
   -webkit-background-clip: text; -webkit-text-fill-color: transparent; min-height: 32px; }
 .wordmark { font-family: var(--font-titulo); font-size: var(--type-lg); font-weight: 700; min-height: 24px; }
@@ -143,7 +143,7 @@ body[data-variant="v3_anuncio"] .copy { font-size: var(--type-lg); }
 body[data-variant="v4_stat"] .container { grid-template-columns: 1fr 320px; }
 body[data-variant="v4_stat"] .numero { display: block; font-size: 140px; }
 
-.contract-fields { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+.contract-fields { display: none; }
 </style>
 </head>
 <body data-variant="v1_tesis" class="depth-radial">

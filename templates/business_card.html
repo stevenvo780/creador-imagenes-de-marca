@@ -56,9 +56,11 @@
   body[data-variant="v1_front"] .logo-text {
     font-family: var(--font-titulo); font-size: var(--type-6xl); font-weight: 900;
     line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); color: var(--texto);
+  }
+  body[data-variant="v1_front"] .title-glow {
     position: relative; z-index: 2;
   }
-  body[data-variant="v1_front"] .logo-text::before {
+  body[data-variant="v1_front"] .title-glow::before {
     content: ''; position: absolute; width: 350px; height: 350px; border-radius: 50%;
     background: radial-gradient(circle, color-mix(in srgb, var(--acento) 12%, transparent) 0%, transparent 65%);
     filter: blur(70px); top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -140,7 +142,9 @@
     </div>
   </div>
   <div class="front-layout right-col">
-    <h1 class="logo-text" data-logo-texto data-fit data-fit-min="24">Kósmos</h1>
+    <div class="title-glow">
+      <h1 class="logo-text" data-logo-texto data-fit data-fit-min="24">Kósmos</h1>
+    </div>
     <div class="accent-line"></div>
     <p class="subtitle" data-subtitulo data-fit data-fit-min="10">Simulación del orden natural</p>
     <p class="copy" data-copy data-fit data-fit-min="10">Catálogo educativo de sistemas complejos, emergencia y filosofía de la ciencia</p>
