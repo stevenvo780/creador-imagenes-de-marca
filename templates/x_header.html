@@ -106,11 +106,11 @@ body {
 
 /* ═══════ VARIANTS ═══════ */
 body[data-variant="v1_brand"] .asset { flex-direction: row; }
-body[data-variant="v2_lanzamiento"] { background: radial-gradient(ellipse at 80% 50%, color-mix(in srgb, var(--bg) 90%, white) 0%, var(--bg) 68%, var(--bg) 100%); }
-body[data-variant="v2_lanzamiento"] .asset { flex-direction: row-reverse; }
-body[data-variant="v2_lanzamiento"] .logo-hero { width: 120px; height: 120px; }
-body[data-variant="v2_lanzamiento"] .headline { font-size: 56px; font-weight: 900; }
-body[data-variant="v2_lanzamiento"] .accent-bar { opacity: 1; height: 5px; }
+body:is([data-variant="v2_lanzamiento"], [data-variant="v2_campaign"]) { background: radial-gradient(ellipse at 80% 50%, color-mix(in srgb, var(--bg) 90%, white) 0%, var(--bg) 68%, var(--bg) 100%); }
+body:is([data-variant="v2_lanzamiento"], [data-variant="v2_campaign"]) .asset { flex-direction: row-reverse; }
+body:is([data-variant="v2_lanzamiento"], [data-variant="v2_campaign"]) .logo-hero { width: 120px; height: 120px; }
+body:is([data-variant="v2_lanzamiento"], [data-variant="v2_campaign"]) .headline { font-size: 56px; font-weight: 900; }
+body:is([data-variant="v2_lanzamiento"], [data-variant="v2_campaign"]) .accent-bar { opacity: 1; height: 5px; }
 body[data-variant="v3_comunidad"] .asset { flex-direction: column; justify-content: center; gap: var(--space-4); }
 body[data-variant="v3_comunidad"] .content { align-items: center; text-align: center; }
 body[data-variant="v3_comunidad"] .headline { font-size: 44px; }

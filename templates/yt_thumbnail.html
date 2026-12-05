@@ -100,7 +100,7 @@ body { background: var(--bg); color: var(--texto); font-family: var(--font-cuerp
 
 /* ═══ VARIANTS ═══ */
 body[data-variant="v1_bold"] { border: var(--space-1) solid var(--acento-2); }
-body[data-variant="v2_clean"] { border-bottom: var(--space-2) solid var(--acento-2); }
+body:is([data-variant="v2_clean"], [data-variant="v2_minimal"]) { border-bottom: var(--space-2) solid var(--acento-2); }
 body[data-variant="v3_face"] .symbol { font-size: calc(var(--type-4xl) + 20px); }
 
 .contract-fields { display: none; }
