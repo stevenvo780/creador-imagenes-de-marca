@@ -66,7 +66,7 @@ def set_worker(worker: WorkerPool | None) -> None:
 
 
 async def enqueue_batch(
-    db_url: str | None | Path,
+    db_url: str | Path | None,
     tenant_id: int,
     brand_id: int,
     spec: CombinationSpec,
@@ -295,7 +295,7 @@ def _category_for(asset_type: str, marca: dict[str, Any]) -> str:
     return get_category_for_asset_type(asset_type, is_prizma) or "logos"
 
 
-def _get_batch_tenant_id(db_url: str | None | Path, batch_id: int) -> int | None:
+def _get_batch_tenant_id(db_url: str | Path | None, batch_id: int) -> int | None:
     """Devuelve tenant_id de un batch, o None si no existe."""
     with connect(db_url) as con:
         row = con.execute("SELECT tenant_id FROM batches WHERE id = ?", (batch_id,)).fetchone()
@@ -329,7 +329,7 @@ class WorkerPool:
 
     def __init__(
         self,
-        db_url: str | None | Path,
+        db_url: str | Path | None,
         max_concurrent_jobs: int = 4,
         axes_config_path: Path | None = None,
         storage: StorageBackend | None = None,
@@ -642,7 +642,7 @@ class WorkerPool:
     # ── Helpers de _process_batch (extraídos para reducir complejidad) ─────
 
     def _load_batch_context(  # noqa: C901
-        self, batch_id: int, db_url: str | None | Path
+        self, batch_id: int, db_url: str | Path | None
     ) -> tuple[int, int, CombinationSpec, dict[str, Any]] | None:
         """Carga batch, spec, brand y devuelve (tenant_id, brand_id, spec, marca)."""
         batch_dict: dict[str, Any] | None = None
@@ -722,7 +722,7 @@ class WorkerPool:
         return tenant_id, brand_id, spec, marca
 
     def _load_axes_config(
-        self, batch_id: int, db_url: str | None | Path, tenant_id: int
+        self, batch_id: int, db_url: str | Path | None, tenant_id: int
     ) -> AxesConfig | None:
         """Carga AxesConfig desde disco. None si falla (ya marca failed)."""
         try:
@@ -739,7 +739,7 @@ class WorkerPool:
     async def _render_and_rank(
         self,
         batch_id: int,
-        db_url: str | None | Path,
+        db_url: str | Path | None,
         tenant_id: int,
         spec: CombinationSpec,
         plan: Any,  # CombinationPlan
@@ -854,7 +854,7 @@ class WorkerPool:
     async def _persist_variations(
         self,
         batch_id: int,
-        db_url: str | None | Path,
+        db_url: str | Path | None,
         tenant_id: int,
         brand_id: int,
         ranked_by_category: list[tuple[str, list[VariationScore]]],
@@ -892,7 +892,7 @@ class WorkerPool:
     def _write_variations(
         self,
         batch_id: int,
-        db_url: str | None | Path,
+        db_url: str | Path | None,
         tenant_id: int,
         brand_id: int,
         ranked_by_category: list[tuple[str, list[VariationScore]]],
@@ -955,7 +955,7 @@ class WorkerPool:
             if cursor.rowcount == 0:
                 raise KeyError(f"batch {batch_id} no pertenece al tenant {tenant_id}")
 
-    async def _is_cancelled_async(self, db_url: str | None | Path, batch_id: int) -> bool:
+    async def _is_cancelled_async(self, db_url: str | Path | None, batch_id: int) -> bool:
         """Verifica cancelación sin bloquear el event loop."""
         try:
             return await self._run_db_operation(
@@ -967,7 +967,7 @@ class WorkerPool:
             return False
 
     @staticmethod
-    def _is_cancelled(db_url: str | None | Path, batch_id: int) -> bool:
+    def _is_cancelled(db_url: str | Path | None, batch_id: int) -> bool:
         """Verifica si el batch fue cancelado desde la API."""
         try:
             with connect(db_url) as con:

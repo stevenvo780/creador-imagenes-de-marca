@@ -72,12 +72,14 @@ Outcome = Literal["approve", "reject", "hold"]
 GrantRole = Literal["planner", "reviewer", "worker"]
 Platform = Literal["facebook", "instagram", "tiktok", "x"]
 
+
 class Principal(TypedDict):
     tenant_id: int
     grant_id: int
     role: GrantRole
     policy_version: int
     subject: str
+
 
 class DecisionInput(TypedDict):
     revision_id: int
@@ -87,12 +89,14 @@ class DecisionInput(TypedDict):
     outcome: Outcome
     reason: str
 
+
 class Claim(TypedDict):
     delivery_id: int
     attempt_id: str
     claim_id: str
     contract_hash: str
     lease_until: int
+
 
 class ProviderResult(TypedDict):
     state: Literal["published", "failed", "uncertain", "held"]
@@ -118,13 +122,21 @@ Los errores de dominio son `NotFound`, `Conflict(code)`, `Forbidden` y `InvalidI
 ```python
 def test_no_legacy_scope_can_enable_autonomy(media_clients):
     a = media_clients.a
-    key = a.post("/api/v1/auth/api-keys", json={
-        "name": "existing", "scopes": ["media:write"],
-    }).json()["key"]
+    key = a.post(
+        "/api/v1/auth/api-keys",
+        json={
+            "name": "existing",
+            "scopes": ["media:write"],
+        },
+    ).json()["key"]
     a.cookies.clear()
-    r = a.post("/api/v1/publications/policy", headers={
-        "Authorization": f"Bearer {key}",
-    }, json={"expected_version": 0, "enabled": True})
+    r = a.post(
+        "/api/v1/publications/policy",
+        headers={
+            "Authorization": f"Bearer {key}",
+        },
+        json={"expected_version": 0, "enabled": True},
+    )
     assert r.status_code == 403
 ```
 
@@ -134,8 +146,10 @@ def test_no_legacy_scope_can_enable_autonomy(media_clients):
 ```python
 def canonical_hash(payload):
     import hashlib, json
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"),
-                     ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+    raw = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    ).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
 ```
 
@@ -158,6 +172,7 @@ def test_ciphertext_cannot_cross_tenant():
     from webapp.publications.vault import seal, unseal
     from cryptography.exceptions import InvalidTag
     import pytest
+
     key = b"k" * 32
     envelope = seal(key, "test", 1, 8, b"fake-token")
     with pytest.raises(InvalidTag):
@@ -194,9 +209,15 @@ WHERE tenant_id = ? AND owner_id = ? AND state_hash = ?
 ```python
 def test_contract_changes_for_caption_or_account():
     from webapp.publications.contracts import canonical_hash
-    a = {"tenant_id": 1, "media_sha256": "a" * 64,
-         "caption": "Producto", "destination": "facebook:7",
-         "scheduled_at_utc": 1791784800, "policy_version": 1}
+
+    a = {
+        "tenant_id": 1,
+        "media_sha256": "a" * 64,
+        "caption": "Producto",
+        "destination": "facebook:7",
+        "scheduled_at_utc": 1791784800,
+        "policy_version": 1,
+    }
     assert canonical_hash(a) != canonical_hash({**a, "caption": "Otro"})
     assert canonical_hash(a) != canonical_hash({**a, "destination": "facebook:8"})
 ```
@@ -205,6 +226,8 @@ def test_contract_changes_for_caption_or_account():
 
 ```python
 from datetime import datetime
+
+
 def normalize_schedule(value):
     dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if dt.tzinfo is None or dt.utcoffset() is None:
@@ -232,9 +255,11 @@ def normalize_schedule(value):
 ```python
 def test_withdrawal_does_not_clear_media_guard(history_db):
     from webapp.publications.ledger import append_event, seen_media
+
     db_url, tenant_id, attempt_id = history_db
-    append_event(db_url, tenant_id, attempt_id, "withdrawn:confirmed",
-                 "withdrawn", {"confirmed": True})
+    append_event(
+        db_url, tenant_id, attempt_id, "withdrawn:confirmed", "withdrawn", {"confirmed": True}
+    )
     assert seen_media(db_url, tenant_id, "facebook:7", "a" * 64)
 ```
 
@@ -270,6 +295,7 @@ Tarea4 cerrada como implementación/local: importación y apply repetido verific
 ```python
 def test_reject_never_becomes_dispatchable(decision_case):
     from webapp.publications.decisions import append_ai_decision, publication_eligibility
+
     db_url, principal, payload, now = decision_case
     append_ai_decision(db_url, principal, {**payload, "outcome": "reject"}, now)
     r = publication_eligibility(db_url, principal["tenant_id"], payload["revision_id"], now)
@@ -282,8 +308,14 @@ def test_reject_never_becomes_dispatchable(decision_case):
 - [x] Ejecutar tests fallidos. Implementar evaluaciones append-only ligadas al grant y snapshot, comprobación de hashes exactos de imagen/texto/fuentes y decisión cerrada. La respuesta exige pertinencia, fidelidad de logo, legibilidad, afirmaciones justificadas, derechos/contexto y adecuación al canal con razones; no se requiere ni inventa score legacy.
 
 ```python
-required = {"pertinence", "brand_fidelity", "legibility", "claims_supported",
-            "rights_context", "channel_fit"}
+required = {
+    "pertinence",
+    "brand_fidelity",
+    "legibility",
+    "claims_supported",
+    "rights_context",
+    "channel_fit",
+}
 valid_checks = set(response["checks"]) == required
 if response["outcome"] == "approve" and (
     not valid_checks or any(v["result"] != "pass" for v in response["checks"].values())
@@ -309,6 +341,7 @@ if response["outcome"] == "approve" and (
 ```python
 def test_started_attempt_is_never_reclaimed(delivery_case):
     from webapp.publications.deliveries import claim_due, start_attempt
+
     db_url, principal, now = delivery_case
     claim = claim_due(db_url, principal, now)
     assert claim is not None
@@ -339,6 +372,7 @@ WHERE tenant_id=? AND id=? AND state='reserved'
 ```python
 def test_unconfirmed_start_never_posts(dispatch_case):
     from publisher_worker.client import run_once
+
     client, outbox, adapters, now = dispatch_case
     client.start_attempt_response = {"confirmed": False}
     run_once(client, outbox, adapters, now)
@@ -402,6 +436,7 @@ it("no muestra publicado para un intento incierto", () => {
 ```python
 def test_disconnected_reviewer_does_not_authorize_candidate(candidate_without_decision):
     from webapp.publications.decisions import publication_eligibility
+
     db_url, tenant_id, revision_id, now = candidate_without_decision
     result = publication_eligibility(db_url, tenant_id, revision_id, now)
     assert result["eligible"] is False
@@ -443,11 +478,13 @@ def test_disconnected_reviewer_does_not_authorize_candidate(candidate_without_de
 
 ```python
 def channel_complete(evidence):
-    return (evidence["ai_decision_real"]
-            and evidence["revision_current"]
-            and evidence["receipt_confirmed"]
-            and evidence["visible_after_publish"]
-            and evidence["second_run_post_count"] == 0)
+    return (
+        evidence["ai_decision_real"]
+        and evidence["revision_current"]
+        and evidence["receipt_confirmed"]
+        and evidence["visible_after_publish"]
+        and evidence["second_run_post_count"] == 0
+    )
 ```
 
 - [ ] Solo tras la prueba diaria real y revisión de evidencias habilitar timer nuevo; mantener ambos timers legacy disabled/inactive. Frecuencia por cuenta definida por política y stock, con ventana de 60 minutos y sin ráfagas. No cambiar presupuesto publicitario ni otros servicios.

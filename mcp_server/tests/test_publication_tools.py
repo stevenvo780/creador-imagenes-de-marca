@@ -288,7 +288,9 @@ def test_stdio_candidate_two_pngs_are_native_without_base64_text(campaign_case, 
                         got.content[1:], (piece, logo), expected_hashes, strict=True
                     ):
                         decoded = base64.b64decode(block.data)
-                        assert decoded == original and hashlib.sha256(decoded).hexdigest() == expected
+                        assert (
+                            decoded == original and hashlib.sha256(decoded).hexdigest() == expected
+                        )
                         assert block.data not in text
                         assert (
                             getattr(block, "mime_type", getattr(block, "mimeType", None))

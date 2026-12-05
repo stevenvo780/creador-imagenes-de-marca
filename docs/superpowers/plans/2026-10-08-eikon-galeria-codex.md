@@ -78,17 +78,20 @@ python3 -m venv .venv
 - [ ] Crear `media_helpers.py` con dos `TestClient` distintos contra una sola app y BD temporal; registrar `alpha` y `beta` mediante `/auth/register`, sin arrancar el worker. Usar `Settings(data_root=tmp_path, sqlite_path=tmp_path/'eikon.db', jwt_secret=secrets.token_urlsafe(48))`, `create_app(settings, output_root=tmp_path/'output')`. El helper `project` hace POST con `{slug,name:slug,description:''}` y exige 201. Los helpers `brand` y `brief` usan las rutas y contratos de tareas 3/4. `upload` envía multipart con campos `brief_id`, `source='codex'`, `provenance='{"tool":"image_gen","model":"declared-by-client"}'` y `Idempotency-Key`.
 
 ```python
-def image_bytes(width=512, height=512, color='teal'):
+def image_bytes(width=512, height=512, color="teal"):
     stream = io.BytesIO()
-    Image.new('RGB', (width, height), color).save(stream, format='PNG')
+    Image.new("RGB", (width, height), color).save(stream, format="PNG")
     return stream.getvalue()
 
+
 def test_project_is_private(media_clients):
-    p = project(media_clients.a, 'campaign')
-    assert media_clients.b.get(f'/api/v1/projects/{p["id"]}').status_code == 404
-    assert media_clients.b.patch(f'/api/v1/projects/{p["id"]}',
-        json={'name': 'Changed'}).status_code == 404
-    assert media_clients.b.get('/api/v1/projects').json()['items'] == []
+    p = project(media_clients.a, "campaign")
+    assert media_clients.b.get(f"/api/v1/projects/{p['id']}").status_code == 404
+    assert (
+        media_clients.b.patch(f"/api/v1/projects/{p['id']}", json={"name": "Changed"}).status_code
+        == 404
+    )
+    assert media_clients.b.get("/api/v1/projects").json()["items"] == []
 ```
 
 - [ ] Ejecutar `pytest webapp/tests/test_projects.py -q`: debe fallar por ruta ausente, no por fixture/import roto.
@@ -117,23 +120,25 @@ CREATE TABLE IF NOT EXISTS projects (
 
 ```python
 def test_key_cannot_mint_keys(media_clients):
-    r = media_clients.a.post('/api/v1/auth/api-keys', json={
-        'name': 'codex', 'scopes': ['media:write'], 'expires_in_days': 30})
+    r = media_clients.a.post(
+        "/api/v1/auth/api-keys",
+        json={"name": "codex", "scopes": ["media:write"], "expires_in_days": 30},
+    )
     assert r.status_code == 201
     agent = TestClient(media_clients.a.app)
-    agent.headers['Authorization'] = f'Bearer {r.json()["key"]}'
-    assert agent.post('/api/v1/auth/api-keys', json={}).status_code == 403
-    assert agent.get('/api/v1/projects').status_code == 403
-    assert media_clients.a.delete(f'/api/v1/auth/api-keys/{r.json()["id"]}').status_code == 204
-    assert agent.get('/api/v1/projects').status_code == 401
+    agent.headers["Authorization"] = f"Bearer {r.json()['key']}"
+    assert agent.post("/api/v1/auth/api-keys", json={}).status_code == 403
+    assert agent.get("/api/v1/projects").status_code == 403
+    assert media_clients.a.delete(f"/api/v1/auth/api-keys/{r.json()['id']}").status_code == 204
+    assert agent.get("/api/v1/projects").status_code == 401
 ```
 
 - [ ] Ejecutar test y comprobar fallo funcional. Implementar scopes como lista JSON validada contra la lista cerrada; rechazar desconocidos, no aceptar `tenant_id`; no guardar el valor de la key. Owner session puede usar rutas nuevas y administrar claves; API keys no pueden crear/listar/revocar otras claves ni revisar assets.
 
 ```python
 def require_owner_session(user):
-    if user['auth_method'] != 'session' or user['role'] != 'owner':
-        raise HTTPException(status_code=403, detail='Se requiere sesión de propietario')
+    if user["auth_method"] != "session" or user["role"] != "owner":
+        raise HTTPException(status_code=403, detail="Se requiere sesión de propietario")
 ```
 
 - [ ] Probar también que una key legacy sigue listando marcas por su ruta anterior y falla en rutas nuevas; que una cookie inválida no se sustituye silenciosamente por otro principal; que una cookie válida de A con Bearer B nunca procesa recursos de B bajo A.
@@ -149,22 +154,24 @@ def require_owner_session(user):
 
 ```python
 def test_brief_cannot_use_other_company_brand(media_clients):
-    p = project(media_clients.a, 'alpha-campaign')
-    b = brand(media_clients.a, p['id'], 'alpha-brand')
-    r = media_clients.b.post('/api/v1/generation-briefs', json={
-        'brand_id': b['id'], 'prompt': 'Private', 'width': 512, 'height': 512})
+    p = project(media_clients.a, "alpha-campaign")
+    b = brand(media_clients.a, p["id"], "alpha-brand")
+    r = media_clients.b.post(
+        "/api/v1/generation-briefs",
+        json={"brand_id": b["id"], "prompt": "Private", "width": 512, "height": 512},
+    )
     assert r.status_code == 404
-    first = brief(media_clients.a, b['id'])
-    media_clients.a.put(f'/api/v1/brands/{b["id"]}', json={'name': 'New name'})
-    second = brief(media_clients.a, b['id'])
-    assert second['brand_version'] > first['brand_version']
+    first = brief(media_clients.a, b["id"])
+    media_clients.a.put(f"/api/v1/brands/{b['id']}", json={"name": "New name"})
+    second = brief(media_clients.a, b["id"])
+    assert second["brand_version"] > first["brand_version"]
 ```
 
 - [ ] Ejecutar prueba; implementar asociar marca/proyecto con comprobación de empresa, versionar todo cambio de identidad, almacenar snapshot inmutable y vencimiento; bloquear encargos de proyectos archivados. Mantener el contrato de marcas antiguas asignándolas a General cuando no se envía proyecto.
 
 ```python
-snapshot_json = json.dumps(identity, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
-snapshot_hash = hashlib.sha256(snapshot_json.encode('utf-8')).hexdigest()
+snapshot_json = json.dumps(identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+snapshot_hash = hashlib.sha256(snapshot_json.encode("utf-8")).hexdigest()
 ```
 
 - [ ] Añadir importador con `--base-url`, `--project-id`, `--dry-run` por defecto y `--apply` explícito. Lee la key de variable privada, no de argumento/log. Usa nombres `nombre_producto`, `nombre_corporativo`, `paleta`, `tipografia`, `logo_asset` del inventario; traduce al schema API vigente. Respeta slugs reservados con prefijo de proyecto para importaciones nuevas; conserva mapeo de origen sin modificar fixtures protegidos.
@@ -183,30 +190,30 @@ Contrato de logo nuevo: POST multipart `/api/v1/brands/{id}/reference-logo` con 
 
 ```python
 def test_upload_does_not_overwrite(media_clients):
-    p = project(media_clients.a, 'campaign')
-    b = brand(media_clients.a, p['id'], 'brand')
-    job = brief(media_clients.a, b['id'])
-    first = upload(media_clients.a, job['id'], 'same-key', image_bytes())
+    p = project(media_clients.a, "campaign")
+    b = brand(media_clients.a, p["id"], "brand")
+    job = brief(media_clients.a, b["id"])
+    first = upload(media_clients.a, job["id"], "same-key", image_bytes())
     assert first.status_code == 201
-    again = upload(media_clients.a, job['id'], 'same-key', image_bytes())
+    again = upload(media_clients.a, job["id"], "same-key", image_bytes())
     assert again.status_code == 200
-    assert again.json()['id'] == first.json()['id']
-    conflict = upload(media_clients.a, job['id'], 'same-key', image_bytes(color='red'))
+    assert again.json()["id"] == first.json()["id"]
+    conflict = upload(media_clients.a, job["id"], "same-key", image_bytes(color="red"))
     assert conflict.status_code == 409
-    assert first.json()['status'] == 'pending_review'
+    assert first.json()["status"] == "pending_review"
 ```
 
 - [ ] Ejecutar y confirmar fallo. Implementar lectura acotada de multipart en bloques, máximo 20 MiB antes de copiar todo a memoria, JSON de procedencia acotado a 16 KiB, MIME real, `Image.verify()` y segunda apertura/`load()`. Tratar warnings de bombas como errores; comprobar dimensiones antes de decodificar, EXIF y orientación. Original queda intacto y miniatura se normaliza; referencias vencidas o identidad cambiada dan 409.
 
 ```python
 with Image.open(io.BytesIO(content)) as image:
-    if image.format not in {'PNG', 'JPEG'}:
-        raise ValueError('Formato de imagen no admitido')
+    if image.format not in {"PNG", "JPEG"}:
+        raise ValueError("Formato de imagen no admitido")
     width, height = image.size
     if width * height > 40_000_000 or not all(256 <= v <= 8192 for v in (width, height)):
-        raise ValueError('Dimensiones fuera de los límites')
+        raise ValueError("Dimensiones fuera de los límites")
     if (width, height) != (expected_width, expected_height):
-        raise ValueError('Dimensiones diferentes del encargo')
+        raise ValueError("Dimensiones diferentes del encargo")
     image.verify()
 ```
 
@@ -224,18 +231,24 @@ with Image.open(io.BytesIO(content)) as image:
 
 ```python
 def test_private_download_and_review(media_clients):
-    p = project(media_clients.a, 'campaign')
-    b = brand(media_clients.a, p['id'], 'brand')
-    job = brief(media_clients.a, b['id'])
-    asset = upload(media_clients.a, job['id'], 'one', image_bytes()).json()
+    p = project(media_clients.a, "campaign")
+    b = brand(media_clients.a, p["id"], "brand")
+    job = brief(media_clients.a, b["id"])
+    asset = upload(media_clients.a, job["id"], "one", image_bytes()).json()
     anonymous = TestClient(media_clients.a.app)
-    assert anonymous.get(asset['download_url']).status_code == 401
-    assert media_clients.b.get(asset['thumbnail_url']).status_code == 404
-    response = media_clients.a.post(f'/api/v1/media/{asset["id"]}/reviews', json={
-        'decision': 'approved', 'expected_sha256': asset['sha256'],
-        'expected_brand_version': job['brand_version'], 'reason': 'Logo y texto revisados'})
+    assert anonymous.get(asset["download_url"]).status_code == 401
+    assert media_clients.b.get(asset["thumbnail_url"]).status_code == 404
+    response = media_clients.a.post(
+        f"/api/v1/media/{asset['id']}/reviews",
+        json={
+            "decision": "approved",
+            "expected_sha256": asset["sha256"],
+            "expected_brand_version": job["brand_version"],
+            "reason": "Logo y texto revisados",
+        },
+    )
     assert response.status_code == 201
-    assert media_clients.a.get(f'/api/v1/media/{asset["id"]}').json()['status'] == 'approved'
+    assert media_clients.a.get(f"/api/v1/media/{asset['id']}").json()["status"] == "approved"
 ```
 
 - [ ] Ejecutar prueba y fallar funcionalmente. Implementar `Cache-Control: private, no-store`, content-type real, `X-Content-Type-Options: nosniff`, nombres de descarga saneados y ningún redirect a bucket público. Obtener archivo mediante storage scoped; no `url_for()` para assets nuevos.
@@ -261,18 +274,20 @@ INSERT INTO asset_reviews(tenant_id, media_id, sha256, brand_version,
 ```python
 @pytest.mark.asyncio
 async def test_import_sends_bytes_not_server_path(tmp_path):
-    path = tmp_path / 'image.png'
+    path = tmp_path / "image.png"
     path.write_bytes(image_bytes())
+
     def handle(request):
-        assert request.url.path == '/api/v1/media'
-        assert b'image/png' in request.content
+        assert request.url.path == "/api/v1/media"
+        assert b"image/png" in request.content
         assert image_bytes() in request.content
         assert str(path).encode() not in request.content
-        return httpx.Response(201, json={'id': 9, 'status': 'pending_review'})
+        return httpx.Response(201, json={"id": 9, "status": "pending_review"})
+
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
-        tools = MediaTools('https://example.invalid', 'test-key', client)
-        result = await tools.import_image(1, str(path), 'key-one', {})
-    assert result['success'] is True
+        tools = MediaTools("https://example.invalid", "test-key", client)
+        result = await tools.import_image(1, str(path), "key-one", {})
+    assert result["success"] is True
 ```
 
 - [ ] Ejecutar test y comprobar fallo. Si no hay `pytest-asyncio` entre dependencias existentes, usar test síncrono con `asyncio.run()` para esta prueba; no añadir un plugin para un solo caso.
@@ -280,10 +295,10 @@ async def test_import_sends_bytes_not_server_path(tmp_path):
 
 ```python
 response = await self.client.post(
-    f'{self.base_url}/api/v1/media',
-    headers={'Authorization': f'Bearer {self.api_key}', 'Idempotency-Key': key},
-    data={'brief_id': str(brief_id), 'source': 'codex', 'provenance': json.dumps(provenance)},
-    files={'file': ('image.png', content, 'image/png')},
+    f"{self.base_url}/api/v1/media",
+    headers={"Authorization": f"Bearer {self.api_key}", "Idempotency-Key": key},
+    data={"brief_id": str(brief_id), "source": "codex", "provenance": json.dumps(provenance)},
+    files={"file": ("image.png", content, "image/png")},
     follow_redirects=False,
 )
 ```
@@ -300,13 +315,13 @@ response = await self.client.post(
 - [ ] Preparar un servidor local con dos empresas sintéticas. Escribir comprobaciones de interacción Playwright para crear proyecto, filtrar marca/origen/estado, abrir imagen y rechazar/aprobar; pruebas hacen assertions de DOM y requests, no snapshots que repliquen JSX.
 
 ```python
-page.get_by_role('link', name='Proyectos', exact=True).click()
-page.get_by_role('button', name='Nuevo proyecto', exact=True).click()
-page.get_by_label('Nombre del proyecto').fill('Campaña local')
-page.get_by_role('button', name='Guardar', exact=True).click()
-expect(page.get_by_text('Campaña local', exact=True)).to_be_visible()
-page.get_by_role('link', name='Galería', exact=True).click()
-expect(page.get_by_text('Pendiente de revisión', exact=True).first).to_be_visible()
+page.get_by_role("link", name="Proyectos", exact=True).click()
+page.get_by_role("button", name="Nuevo proyecto", exact=True).click()
+page.get_by_label("Nombre del proyecto").fill("Campaña local")
+page.get_by_role("button", name="Guardar", exact=True).click()
+expect(page.get_by_text("Campaña local", exact=True)).to_be_visible()
+page.get_by_role("link", name="Galería", exact=True).click()
+expect(page.get_by_text("Pendiente de revisión", exact=True).first).to_be_visible()
 ```
 
 - [ ] Confirmar fallo funcional en UI actual. Implementar páginas y acceso por rol usando sesión existente; conservar tarjetas legacy con etiquetas de origen y promoción a revisión. Estados vacíos, errores de sesión, rechazo con motivo, conflicto de versión y carga tienen mensajes y acciones claros. Owner ve aprobar; un agente no recibe acceso humano desde la UI.

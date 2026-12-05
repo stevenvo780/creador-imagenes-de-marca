@@ -87,13 +87,13 @@ CREATE INDEX IF NOT EXISTS idx_variations_batch ON variations(batch_id);
 
 
 @contextmanager
-def connect(db_url: str | None | Path) -> Generator[db.DualConnection, None, None]:
+def connect(db_url: str | Path | None) -> Generator[db.DualConnection, None, None]:
     """Context manager para conexiones a la BD (SQLite o Postgres)."""
     with db.connect(db_url) as con:
         yield con
 
 
-def init_db(db_url: str | None | Path) -> None:
+def init_db(db_url: str | Path | None) -> None:
     """Inicializa el schema de la BD."""
     db.init_db(db_url)
 
@@ -103,7 +103,7 @@ def row_to_dict(row: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def create_tenant_user(
-    db_url: str | None | Path, tenant_slug: str, tenant_name: str, email: str, password: str
+    db_url: str | Path | None, tenant_slug: str, tenant_name: str, email: str, password: str
 ) -> dict[str, Any]:
     now = int(time.time())
     with connect(db_url) as con:
@@ -129,7 +129,7 @@ def create_tenant_user(
 
 
 def authenticate_user(
-    db_url: str | None | Path, email: str, password: str
+    db_url: str | Path | None, email: str, password: str
 ) -> dict[str, Any] | None:
     with connect(db_url) as con:
         row = con.execute(
@@ -147,7 +147,7 @@ def authenticate_user(
     }
 
 
-def get_user(db_url: str | None | Path, user_id: int) -> dict[str, Any] | None:
+def get_user(db_url: str | Path | None, user_id: int) -> dict[str, Any] | None:
     with connect(db_url) as con:
         row = con.execute(
             "SELECT users.id AS user_id, users.tenant_id, users.email, users.role, tenants.slug AS tenant_slug "
@@ -167,7 +167,7 @@ def _hash_api_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-def create_api_key(db_url: str | None | Path, tenant_id: int) -> tuple[str, dict[str, Any]]:
+def create_api_key(db_url: str | Path | None, tenant_id: int) -> tuple[str, dict[str, Any]]:
     """Compatibilidad de utilidades heredadas: emite una clave legacy.
 
     Las nuevas concesiones HTTP usan create_scoped_api_key. Este helper conserva
@@ -209,12 +209,24 @@ def create_scoped_api_key(
         con.execute(
             "INSERT INTO api_keys(tenant_id, key_hash, created_at, name, scopes_json, expires_at) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            (tenant_id, _hash_api_key(key), now, name.strip(), json.dumps(sorted(granted)), expires_at),
+            (
+                tenant_id,
+                _hash_api_key(key),
+                now,
+                name.strip(),
+                json.dumps(sorted(granted)),
+                expires_at,
+            ),
         )
         key_id = db.get_last_insert_id(db_url, con, "api_keys")
     return key, {
-        "id": key_id, "tenant_id": tenant_id, "created_at": now, "name": name.strip(),
-        "scopes": sorted(granted), "expires_at": expires_at, "revoked_at": None,
+        "id": key_id,
+        "tenant_id": tenant_id,
+        "created_at": now,
+        "name": name.strip(),
+        "scopes": sorted(granted),
+        "expires_at": expires_at,
+        "revoked_at": None,
     }
 
 
@@ -265,7 +277,7 @@ def list_api_keys(db_url: str | Path | None, tenant_id: int) -> list[dict[str, A
     return [_api_key_metadata(row) for row in rows]
 
 
-def revoke_api_key(db_url: str | None | Path, tenant_id: int, key_id: int) -> bool:
+def revoke_api_key(db_url: str | Path | None, tenant_id: int, key_id: int) -> bool:
     """Revoca una API key del tenant mediante soft delete."""
     now = int(time.time())
     with connect(db_url) as con:
@@ -281,14 +293,14 @@ def revoke_api_key(db_url: str | None | Path, tenant_id: int, key_id: int) -> bo
 # ---------------------------------------------------------------------------
 
 
-def get_tenant_by_slug(db_url: str | None | Path, slug: str) -> dict[str, Any] | None:
+def get_tenant_by_slug(db_url: str | Path | None, slug: str) -> dict[str, Any] | None:
     """Devuelve el tenant por slug, o None si no existe."""
     with connect(db_url) as con:
         row = con.execute("SELECT * FROM tenants WHERE slug = ?", (slug,)).fetchone()
     return row_to_dict(row)
 
 
-def create_tenant(db_url: str | None | Path, slug: str, name: str) -> dict[str, Any]:
+def create_tenant(db_url: str | Path | None, slug: str, name: str) -> dict[str, Any]:
     """Crea un tenant sin usuario asociado. Falla si el slug ya existe."""
     now = int(time.time())
     with connect(db_url) as con:
@@ -330,7 +342,7 @@ def _brand_project(con: db.DualConnection, tenant_id: int, project_id: int | Non
 
 
 def create_brand(
-    db_url: str | None | Path,
+    db_url: str | Path | None,
     tenant_id: int,
     slug: str,
     name: str,
@@ -387,7 +399,7 @@ def create_brand(
 
 
 def upsert_brand(
-    db_url: str | None | Path,
+    db_url: str | Path | None,
     tenant_id: int,
     slug: str,
     name: str,
@@ -458,7 +470,7 @@ def upsert_brand(
     return dict(row)
 
 
-def get_brand(db_url: str | None | Path, tenant_id: int, brand_id: int) -> dict[str, Any] | None:
+def get_brand(db_url: str | Path | None, tenant_id: int, brand_id: int) -> dict[str, Any] | None:
     """Devuelve un brand por id, scoped al tenant. None si no pertenece al tenant."""
     with connect(db_url) as con:
         row = con.execute(
@@ -468,7 +480,7 @@ def get_brand(db_url: str | None | Path, tenant_id: int, brand_id: int) -> dict[
 
 
 def get_brand_by_slug(
-    db_url: str | None | Path, tenant_id: int, slug: str
+    db_url: str | Path | None, tenant_id: int, slug: str
 ) -> dict[str, Any] | None:
     """Devuelve un brand por slug dentro del tenant."""
     with connect(db_url) as con:
@@ -478,7 +490,7 @@ def get_brand_by_slug(
     return row_to_dict(row)
 
 
-def list_brands(db_url: str | None | Path, tenant_id: int) -> list[dict[str, Any]]:
+def list_brands(db_url: str | Path | None, tenant_id: int) -> list[dict[str, Any]]:
     """Lista todos los brands del tenant, ordenados por id desc."""
     with connect(db_url) as con:
         rows: list[dict[str, Any]] = con.execute(
@@ -488,7 +500,7 @@ def list_brands(db_url: str | None | Path, tenant_id: int) -> list[dict[str, Any
 
 
 def update_brand(
-    db_url: str | None | Path,
+    db_url: str | Path | None,
     tenant_id: int,
     brand_id: int,
     **fields: Any,
@@ -520,13 +532,19 @@ def update_brand(
         if row is None:
             raise KeyError(f"brand {brand_id} no pertenece al tenant {tenant_id}")
         if "project_id" in update_fields:
-            update_fields["project_id"] = _brand_project(con, tenant_id, update_fields["project_id"])
+            update_fields["project_id"] = _brand_project(
+                con, tenant_id, update_fields["project_id"]
+            )
         from webapp.migrations import _brand_columns
 
-        version = ", brand_version = brand_version + 1" if "brand_version" in _brand_columns(con) else ""
+        version = (
+            ", brand_version = brand_version + 1" if "brand_version" in _brand_columns(con) else ""
+        )
         set_clause = ", ".join(f"{k} = ?" for k in update_fields)
         values = [*list(update_fields.values()), tenant_id, brand_id]
-        con.execute(f"UPDATE brands SET {set_clause}{version} WHERE tenant_id = ? AND id = ?", values)
+        con.execute(
+            f"UPDATE brands SET {set_clause}{version} WHERE tenant_id = ? AND id = ?", values
+        )
         updated = con.execute(
             "SELECT * FROM brands WHERE tenant_id = ? AND id = ?", (tenant_id, brand_id)
         ).fetchone()
@@ -534,7 +552,7 @@ def update_brand(
     return dict(updated)
 
 
-def delete_brand(db_url: str | None | Path, tenant_id: int, brand_id: int) -> None:
+def delete_brand(db_url: str | Path | None, tenant_id: int, brand_id: int) -> None:
     """Elimina un brand validando pertenencia al tenant."""
     with connect(db_url) as con:
         row = con.execute(
@@ -557,7 +575,7 @@ def delete_brand(db_url: str | None | Path, tenant_id: int, brand_id: int) -> No
 
 
 def create_batch(
-    db_url: str | None | Path,
+    db_url: str | Path | None,
     tenant_id: int,
     brand_id: int,
     spec: dict[str, Any] | None = None,
@@ -580,7 +598,7 @@ def create_batch(
     return dict(row)
 
 
-def get_batch(db_url: str | None | Path, tenant_id: int, batch_id: int) -> dict[str, Any] | None:
+def get_batch(db_url: str | Path | None, tenant_id: int, batch_id: int) -> dict[str, Any] | None:
     """Devuelve un batch scoped al tenant."""
     with connect(db_url) as con:
         row = con.execute(
@@ -590,7 +608,7 @@ def get_batch(db_url: str | None | Path, tenant_id: int, batch_id: int) -> dict[
 
 
 def list_batches(
-    db_url: str | None | Path, tenant_id: int, brand_id: int | None = None
+    db_url: str | Path | None, tenant_id: int, brand_id: int | None = None
 ) -> list[dict[str, Any]]:
     """Lista batches del tenant, opcionalmente filtrado por brand_id."""
     sql = "SELECT * FROM batches WHERE tenant_id = ?"
@@ -605,7 +623,7 @@ def list_batches(
 
 
 def update_batch_status(
-    db_url: str | None | Path,
+    db_url: str | Path | None,
     batch_id: int,
     status: str,
     counts: dict[str, Any] | None = None,
@@ -649,7 +667,7 @@ def update_batch_status(
 
 
 def create_variation(
-    db_url: str | None | Path,
+    db_url: str | Path | None,
     tenant_id: int,
     brand_id: int,
     batch_id: int | None = None,
@@ -691,7 +709,7 @@ def create_variation(
 
 
 def get_variation(
-    db_url: str | None | Path, tenant_id: int, variation_id: int
+    db_url: str | Path | None, tenant_id: int, variation_id: int
 ) -> dict[str, Any] | None:
     """Devuelve una variación scoped al tenant."""
     with connect(db_url) as con:
@@ -702,7 +720,7 @@ def get_variation(
 
 
 def list_variations(
-    db_url: str | None | Path,
+    db_url: str | Path | None,
     tenant_id: int,
     brand_id: int | None = None,
     batch_id: int | None = None,
@@ -729,7 +747,7 @@ def list_variations(
 
 
 def select_variation(
-    db_url: str | None | Path, tenant_id: int, variation_id: int, selected: bool = True
+    db_url: str | Path | None, tenant_id: int, variation_id: int, selected: bool = True
 ) -> None:
     """Marca/desmarca una variación como seleccionada. Valida pertenencia al tenant."""
     with connect(db_url) as con:
@@ -746,7 +764,7 @@ def select_variation(
 
 
 def delete_variation(
-    db_url: str | None | Path,
+    db_url: str | Path | None,
     tenant_id: int,
     variation_id: int,
     storage: Any = None,
@@ -792,7 +810,7 @@ def delete_variation(
 
 
 def delete_variations(
-    db_url: str | None | Path,
+    db_url: str | Path | None,
     tenant_id: int,
     ids: list[int],
     storage: Any = None,

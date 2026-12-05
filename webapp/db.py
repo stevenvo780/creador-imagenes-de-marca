@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 
-def parse_db_url(db_url: str | None | Path) -> tuple[str, dict[str, Any]]:
+def parse_db_url(db_url: str | Path | None) -> tuple[str, dict[str, Any]]:
     """Parsea DATABASE_URL y devuelve (dialect, config_dict).
 
     Si db_url es None o vacío, devuelve ('sqlite', {'path': ...}).
@@ -224,7 +224,7 @@ class DualCursor:
 
 
 @contextmanager
-def connect(db_url: str | None | Path) -> Generator[DualConnection, None, None]:
+def connect(db_url: str | Path | None) -> Generator[DualConnection, None, None]:
     """Context manager para conexiones SQLite/Postgres.
 
     Uso:
@@ -269,7 +269,7 @@ def connect(db_url: str | None | Path) -> Generator[DualConnection, None, None]:
             postgres_conn.close()
 
 
-def init_db(db_url: str | None | Path) -> None:
+def init_db(db_url: str | Path | None) -> None:
     """Crea el schema de BD de forma idempotente en SQLite o Postgres.
 
     El schema usa compatibilidad dual:
@@ -414,7 +414,7 @@ CREATE INDEX IF NOT EXISTS idx_variations_batch ON variations(batch_id);
     migrate_publications(db_url)
 
 
-def migrate_add_logo_columns(db_url: str | None | Path) -> None:
+def migrate_add_logo_columns(db_url: str | Path | None) -> None:
     """Agrega logo_style y logo_seed a la tabla brands si no existen (idempotente)."""
     dialect, config = parse_db_url(db_url)
     stmts = (
@@ -445,7 +445,7 @@ def migrate_add_logo_columns(db_url: str | None | Path) -> None:
             pg_con.close()
 
 
-def migrate_add_logo_asset(db_url: str | None | Path) -> None:
+def migrate_add_logo_asset(db_url: str | Path | None) -> None:
     """Agrega columna logo_asset a la tabla brands si no existe (idempotente)."""
     dialect, config = parse_db_url(db_url)
     stmt = "ALTER TABLE brands ADD COLUMN logo_asset TEXT"
@@ -470,7 +470,7 @@ def migrate_add_logo_asset(db_url: str | None | Path) -> None:
             pg_con.close()
 
 
-def migrate_add_api_keys_table(db_url: str | None | Path) -> None:
+def migrate_add_api_keys_table(db_url: str | Path | None) -> None:
     """Crea la tabla api_keys en DBs existentes (idempotente)."""
     schema = """
 CREATE TABLE IF NOT EXISTS api_keys (
@@ -505,7 +505,7 @@ CREATE INDEX IF NOT EXISTS idx_api_keys_tenant ON api_keys(tenant_id);
             pg_con.close()
 
 
-def get_last_insert_id(db_url: str | None | Path, con: DualConnection, table: str) -> int:
+def get_last_insert_id(db_url: str | Path | None, con: DualConnection, table: str) -> int:
     """Devuelve el ID de la última fila insertada.
 
     SQLite: SELECT last_insert_rowid()

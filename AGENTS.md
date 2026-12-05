@@ -143,11 +143,11 @@ eikon/
 ```python
 # Importar vía:
 from eikon_core.constants import (
-    MARCAS_DIR,           # /workspace/Pinakotheke/eikon/marcas/
-    TEMPLATES_DIR,        # /workspace/Pinakotheke/eikon/templates/
-    OUTPUT_DIR,           # /workspace/Pinakotheke/eikon/output/
-    TAXONOMY_JSON_PATH,   # /workspace/Pinakotheke/eikon/config/taxonomy.json
-    ROOT,                 # /workspace/Pinakotheke/eikon/
+    MARCAS_DIR,  # /workspace/Pinakotheke/eikon/marcas/
+    TEMPLATES_DIR,  # /workspace/Pinakotheke/eikon/templates/
+    OUTPUT_DIR,  # /workspace/Pinakotheke/eikon/output/
+    TAXONOMY_JSON_PATH,  # /workspace/Pinakotheke/eikon/config/taxonomy.json
+    ROOT,  # /workspace/Pinakotheke/eikon/
 )
 ```
 
