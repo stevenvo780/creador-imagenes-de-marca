@@ -551,6 +551,8 @@ def _dict_value(source: Mapping[str, Any], key: str) -> dict[str, Any]:
 
 def _textos_for_tipo(marca: Mapping[str, Any], tipo: str) -> dict[str, Any]:
     textos_container = _dict_value(marca, "textos")
+    if tipo == "web_hero_desktop" and tipo not in textos_container:
+        tipo = "web_hero"
     raw_textos = textos_container.get(tipo, {})
     if isinstance(raw_textos, list):
         raw_textos = raw_textos[0] if raw_textos else {}

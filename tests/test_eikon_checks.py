@@ -60,6 +60,17 @@ def test_article_highlight_preserves_the_base_palette() -> None:
     assert light["bg"] == base["texto"]
 
 
+def test_desktop_hero_uses_existing_web_hero_copy() -> None:
+    from eikon_core.mapping import map_marca_to_vars
+
+    brand_texts = {"web_hero": {"copy": "Texto editorial existente"}}
+    brand = {"slug": "pinakotheke-test", "textos": brand_texts}
+    assert map_marca_to_vars(brand, "web_hero_desktop")["copy"] == "Texto editorial existente"
+
+    brand_texts["web_hero_desktop"] = {"copy": "Texto dedicado al formato"}
+    assert map_marca_to_vars(brand, "web_hero_desktop")["copy"] == "Texto dedicado al formato"
+
+
 # =============================================================================
 # 1. RESOLUCIÓN DE TEMPLATES
 # =============================================================================
