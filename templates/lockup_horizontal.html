@@ -50,8 +50,8 @@
     --texto: #0b1417;
   }
   body[data-variant="v3_inverse"] {
-    --bg: #f4f1ea;
-    --texto: #0b1417;
+    --bg: #0b1417;
+    --texto: #e8e0d4;
   }
   .layout {
     display: flex;
@@ -82,6 +82,13 @@
   body[data-variant="v3_inverse"] [data-isotype-container] svg * {
     stroke: #e8e0d4;
     fill: #e8e0d4;
+  }
+  /* Marca inyectada como imagen: mono = una sola tinta; inverse = tinta invertida */
+  body[data-variant="v2_mono"] [data-isotype-container] img {
+    filter: grayscale(1);
+  }
+  body[data-variant="v3_inverse"] [data-isotype-container] img {
+    filter: grayscale(1) invert(1);
   }
   [data-logo-texto] {
     font-family: var(--font-titulo);

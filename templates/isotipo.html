@@ -61,6 +61,14 @@
     fill: #e8e0d4;
   }
 
+  /* Marca inyectada como imagen: mono = una sola tinta; inverse = tinta invertida */
+  body[data-variant="v2_mono"] .symbol-wrap img {
+    filter: grayscale(1);
+  }
+  body[data-variant="v3_inverse"] .symbol-wrap img {
+    filter: grayscale(1) invert(1);
+  }
+
   .contract-fields { display: none !important; }
 
   /* Isotipo generado o fallback SVG */
