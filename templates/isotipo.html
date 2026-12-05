@@ -52,7 +52,13 @@
     stroke: var(--acento);
     fill: none;
   }
-  body[data-variant="v2_mono"] .symbol-wrap svg * {
+  body[data-variant="v2_mono"] .symbol-wrap svg polygon,
+  body[data-variant="v2_mono"] .symbol-wrap svg line {
+    stroke: #0b1417;
+    fill: none;
+    opacity: 1;
+  }
+  body[data-variant="v2_mono"] .symbol-wrap svg circle {
     stroke: #0b1417;
     fill: #0b1417;
   }

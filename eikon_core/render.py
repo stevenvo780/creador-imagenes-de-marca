@@ -19,6 +19,82 @@ from .types import TypeSpec, VariantSpec
 # Security constants
 MAX_LOGO_ASSET_BYTES = 5 * 1024 * 1024  # 5 MB limit for logo assets
 
+# Fallback ink for mono (single-ink) renders when no dark palette color exists.
+MONO_INK_FALLBACK = "#0b1417"
+
+
+def _mono_ink(vars_dict: dict[str, Any]) -> str:
+    """Dark flat ink for mono variants (single-ink logo treatment)."""
+    for key in ("texto", "primario"):
+        value = str(vars_dict.get(key) or "").strip()
+        match = re.fullmatch(r"#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})", value)
+        if match:
+            digits = match.group(1)
+            if len(digits) == 3:
+                digits = "".join(channel * 2 for channel in digits)
+            return f"#{digits.lower()}"
+    return MONO_INK_FALLBACK
+
+
+def _svg_to_single_ink(svg_text: str, ink: str) -> str | None:
+    """Recolor an SVG logo to one flat ink (mono treatment).
+
+    Keeps shapes and outlines, drops the dark fill: ``url(#...)`` fills become
+    ``none``, every flat color (and ``currentColor``) maps to ``ink``, and all
+    ``*-opacity`` attributes are removed so no second tone survives. Returns
+    None when the input is not usable SVG.
+    """
+    if not svg_text or "<svg" not in svg_text.lower():
+        return None
+    out = re.sub(r'fill\s*=\s*(["\'])url\(#[^)]*\)\1', 'fill="none"', svg_text)
+    out = re.sub(r"(fill|stroke|stop-color)\s*=\s*([\"'])#[0-9a-fA-F]{3,8}\2", rf'\1="{ink}"', out)
+    out = re.sub(
+        r"(fill|stroke)\s*=\s*([\"'])currentColor\2",
+        rf'\1="{ink}"',
+        out,
+        flags=re.IGNORECASE,
+    )
+
+    def _style_to_ink(match: re.Match[str]) -> str:
+        quote, body = match.group(1), match.group(2)
+        body = re.sub(r"url\(#[^)]*\)", "none", body)
+        body = re.sub(r"#[0-9a-fA-F]{3,8}", ink, body)
+        body = re.sub(r"currentColor", ink, body, flags=re.IGNORECASE)
+        return f"style={quote}{body}{quote}"
+
+    out = re.sub(r"style\s*=\s*([\"'])(.*?)\1", _style_to_ink, out)
+    out = re.sub(r"\s[\w-]*opacity\s*=\s*\"[^\"]*\"", "", out)
+    out = re.sub(r"\s[\w-]*opacity\s*=\s*'[^']*'", "", out)
+    if "<svg" not in out.lower() or "</svg" not in out.lower():
+        return None
+    return out
+
+
+def _load_single_ink_logo_asset(path_str: str, vars_dict: dict[str, Any]) -> str | None:
+    """Load an SVG brand asset recolored to the mono single ink as data URI.
+
+    Returns None for non-SVG assets (PNG/JPG keep the template grayscale
+    treatment) or when the asset cannot be loaded/sanitized safely.
+    """
+    resolved = _resolve_logo_asset(path_str)
+    if resolved is None or resolved.suffix.lower() != ".svg":
+        return None
+    try:
+        if resolved.stat().st_size > MAX_LOGO_ASSET_BYTES:
+            return None
+        data = resolved.read_bytes()
+        if not data:
+            return None
+        svg_text = data.decode("utf-8")
+        if _sanitize_svg_content(svg_text) is None:
+            return None
+        mono_svg = _svg_to_single_ink(svg_text, _mono_ink(vars_dict))
+        if mono_svg is None or _sanitize_svg_content(mono_svg) is None:
+            return None
+        return "data:image/svg+xml;base64," + b64encode(mono_svg.encode("utf-8")).decode("ascii")
+    except (OSError, UnicodeDecodeError):
+        return None
+
 
 def _get_default_variant_for_asset_type(asset_type: str) -> str:
     """Get the default variant for a given asset type.
@@ -171,7 +247,15 @@ def _build_isotype_data_uri(
     procedural determinístico. Devuelve None si no hay ni asset ni estilo válido.
     """
     asset = str(marca.get("logo_asset") or "").strip()
+    variant = str(vars_dict.get("variant") or "")
+    is_mono = "mono" in variant.lower()
     if asset:
+        # Mono = una sola tinta plana: recolor SVG assets to the mono ink
+        # (no dark fill, gradient, or second-tone dots); v3_inverse untouched.
+        if is_mono and vars_dict.get("brand_family") != "humanizar":
+            mono_uri = _load_single_ink_logo_asset(asset, vars_dict)
+            if mono_uri is not None:
+                return mono_uri
         uri = _load_logo_asset_data_uri(asset)
         if uri:
             return uri
@@ -200,13 +284,17 @@ def _build_isotype_data_uri(
             or marca.get("nombre_corporativo")
             or "E"
         ).strip()
+        mono_ink = _mono_ink(vars_dict) if is_mono else ""
         params = IsotypeParams(
             seed=int(seed_hex[:8], 16),
             style=style,
             brand_initials=(initials[:2] or "E"),
             brand_symbol=str(marca.get("logo_simbolo") or marca.get("simbolo") or "◆"),
-            primary_color=vars_dict.get("primario") or vars_dict.get("acento") or "#43b5a6",
-            accent_color=vars_dict.get("acento") or "#e0a85e",
+            primary_color=mono_ink
+            or vars_dict.get("primario")
+            or vars_dict.get("acento")
+            or "#43b5a6",
+            accent_color=mono_ink or vars_dict.get("acento") or "#e0a85e",
             bg_color=vars_dict.get("bg") or "#0f1f1d",
         )
         svg = generate_isotype(params)

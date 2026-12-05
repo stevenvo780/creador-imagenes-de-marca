@@ -549,10 +549,27 @@ def _dict_value(source: Mapping[str, Any], key: str) -> dict[str, Any]:
     return {str(raw_key): raw_item for raw_key, raw_item in raw_value.items()}
 
 
+# Tipos sin copy propio que reutilizan el copy de otro tipo (misma pieza o
+# misma familia). Evita que el titular caiga al nombre de la marca y duplique
+# la firma (el subtítulo/eslogan nunca repite el título).
+_TEXTOS_ALIASES: dict[str, str] = {
+    "web_hero_mobile": "web_hero",
+    "linkedin_header": "linkedin_banner",
+    "twitter_header": "x_post",
+    "x_header": "x_post",
+    "youtube_header": "fb_cover",
+    "yt_banner": "fb_cover",
+    "tiktok_cover": "ig_reel_cover",
+}
+
+
 def _textos_for_tipo(marca: Mapping[str, Any], tipo: str) -> dict[str, Any]:
     textos_container = _dict_value(marca, "textos")
     if tipo == "web_hero_desktop" and tipo not in textos_container:
         tipo = "web_hero"
+    alias = _TEXTOS_ALIASES.get(tipo)
+    if alias and tipo not in textos_container and alias in textos_container:
+        tipo = alias
     raw_textos = textos_container.get(tipo, {})
     if isinstance(raw_textos, list):
         raw_textos = raw_textos[0] if raw_textos else {}

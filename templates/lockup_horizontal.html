@@ -75,7 +75,13 @@
   body[data-variant="v1_color"] [data-isotype-container] svg * {
     stroke: url(#hexGrad);
   }
-  body[data-variant="v2_mono"] [data-isotype-container] svg * {
+  body[data-variant="v2_mono"] [data-isotype-container] svg polygon,
+  body[data-variant="v2_mono"] [data-isotype-container] svg line {
+    stroke: #0b1417;
+    fill: none;
+    opacity: 1;
+  }
+  body[data-variant="v2_mono"] [data-isotype-container] svg circle {
     stroke: #0b1417;
     fill: #0b1417;
   }

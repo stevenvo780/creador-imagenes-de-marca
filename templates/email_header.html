@@ -134,6 +134,9 @@ body::after {
 
 /* ─── VARIANT v1_horizontal (default) ─── */
 body[data-variant="v1_horizontal"] .asset { padding-right: var(--space-6); }
+/* Default tagline: brand slogan (never the brand name again) */
+body[data-variant="v1_horizontal"] .v1-only { display: none; }
+body[data-variant="v1_horizontal"] .v1e-only { display: inline; }
 
 /* ─── VARIANT v2_compact (logo más pequeño, más aire al texto) ─── */
 body[data-variant="v2_compact"] .logo-block { width: 76px; height: 76px; }
@@ -141,15 +144,20 @@ body[data-variant="v2_compact"] .wordmark { font-size: var(--type-2xl); }
 body[data-variant="v2_compact"] .divider { height: 76px; }
 
 /* ─── VARIANT visibility ─── */
-.v1-only, .v2-only { display: none; }
-body[data-variant="v1_horizontal"] .v1-only { display: inline; }
+.v1-only, .v2-only, .v1e-only { display: none; }
 body[data-variant="v2_compact"] .v2-only { display: inline; }
 
 /* VARIANTES TAXONOMIA */
 
 body[data-variant="v1_editorial"] .asset { padding-right: var(--space-6); gap: var(--space-5); }
 body[data-variant="v1_editorial"] .wordmark { font-size: var(--type-3xl); }
-body[data-variant="v1_editorial"] .v1-only { display: inline; }
+body[data-variant="v1_editorial"] .v1-only { display: none; }
+/* Editorial tagline: brand slogan, smaller with more air (never the brand name again) */
+body[data-variant="v1_editorial"] .v1e-only {
+  display: inline; font-size: var(--type-sm); font-weight: 400;
+  letter-spacing: 0.14em; text-transform: uppercase;
+  margin-top: 6px; max-width: 380px;
+}
 body[data-variant="v2_marketing"] .logo-block { width: 84px; height: 84px; }
 body[data-variant="v2_marketing"] .wordmark { font-size: 40px; }
 body[data-variant="v2_marketing"] .tagline.v2-only { display: inline; color: var(--acento); font-weight: 700; }
@@ -178,6 +186,7 @@ body[data-variant="v3_transactional"] .url { color: var(--texto); font-weight: 7
   <section class="text-block">
     <span class="wordmark" data-logo-texto data-fit data-fit-min="22">Wordmark</span>
     <span class="tagline v1-only" data-titulo data-fit data-fit-min="12">Tagline breve de la marca</span>
+    <span class="tagline v1e-only" data-subtitulo data-fit data-fit-min="8">Eslogan de la marca</span>
     <span class="tagline v2-only" data-subtitulo data-fit data-fit-min="12">Subtítulo</span>
     <span class="url" data-url data-fit data-fit-min="10">example.com</span>
   </section>
