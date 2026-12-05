@@ -636,7 +636,7 @@ def map_marca_to_vars(  # noqa: C901
         elif any(k in _vl for k in ("inverse", "dark", "_dark")):
             vars_dict["bg"] = vars_dict["primario"]
             vars_dict["texto"] = str(paleta.get("texto") or defaults["texto"])
-        elif any(k in _vl for k in ("light",)):
+        elif "light" in _vl.replace("-", "_").split("_"):
             vars_dict["bg"] = str(paleta.get("texto") or defaults["texto"])
             vars_dict["texto"] = str(paleta.get("primario") or defaults["primario"])
         if "stat_card" in tipo and family != "humanizar":

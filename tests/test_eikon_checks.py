@@ -48,6 +48,18 @@ def section(title: str) -> None:
     print(f"\n{'─' * 50}\n  {title}\n{'─' * 50}")
 
 
+def test_article_highlight_preserves_the_base_palette() -> None:
+    from eikon_core.mapping import map_marca_to_vars
+
+    brand = {"slug": "pinakotheke-test", "paleta": {"bg": "#0b1417", "texto": "#f0ece6"}}
+    base = map_marca_to_vars(brand, "linkedin_post", variant_name="v1_article")
+    highlight = map_marca_to_vars(brand, "linkedin_post", variant_name="v2_article_highlight")
+    light = map_marca_to_vars(brand, "linkedin_post", variant_name="v2_light")
+
+    assert highlight["bg"] == base["bg"]
+    assert light["bg"] == base["texto"]
+
+
 # =============================================================================
 # 1. RESOLUCIÓN DE TEMPLATES
 # =============================================================================
