@@ -456,9 +456,11 @@ async def render_asset(  # noqa: C901
     context = None
     page = None
     try:
-        # Extract and prepare data attributes from combination params
-        data_attrs_to_inject = _extract_data_attrs_from_combination(
-            combination_params, tipo_spec.name
+        # El fallback de variantes sólo aplica al estudio combinatorio.
+        data_attrs_to_inject = (
+            _extract_data_attrs_from_combination(combination_params, tipo_spec.name)
+            if combination_params is not None
+            else {}
         )
 
         # Si la combinación pide un isótipo procedural, generarlo e inyectar el SVG
