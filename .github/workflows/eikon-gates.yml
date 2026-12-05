@@ -39,8 +39,10 @@ jobs:
       - name: Type check — mypy
         run: python -m mypy eikon_core webapp
 
-      - name: Install Playwright
-        run: python -m playwright install --with-deps chromium
+      - name: Install Playwright and FFmpeg
+        run: |
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Coverage — pytest
         run: |
