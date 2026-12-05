@@ -296,6 +296,17 @@ body {
   overflow-wrap: break-word;
 }
 
+/* VARIANTES TAXONOMIA */
+
+body[data-variant="v2_campaign"] .layout { flex-direction: row-reverse; }
+body[data-variant="v2_campaign"] .titulo { font-size: 48px; }
+body[data-variant="v2_campaign"] .accent-line { width: 120px; height: 5px; }
+body[data-variant="v2_campaign"] .copy { font-size: 20px; font-weight: 600; }
+body[data-variant="v3_seasonal"] { background: linear-gradient(135deg, #0b1417 0%, #14332f 55%, #2a2118 100%); }
+body[data-variant="v3_seasonal"] .titulo { font-size: 34px; }
+body[data-variant="v3_seasonal"] .accent-line { background: linear-gradient(90deg, var(--acento-2), var(--acento)); width: 64px; }
+body[data-variant="v3_seasonal"] .glow-2 { opacity: 0.55; }
+
 .contract-fields { display: none; }
 </style>
 </head>

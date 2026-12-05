@@ -124,6 +124,23 @@ body[data-variant="v2_producto"] .accent-bar { opacity: 1; height: 5px; }
 body[data-variant="v3_evento"] .headline { font-size: 48px; font-weight: 900; }
 body[data-variant="v3_evento"] .accent-line { width: var(--space-8); height: 3px; }
 
+/* VARIANTES TAXONOMIA */
+
+body[data-variant="v1_brand"] .headline { font-size: 44px; }
+body[data-variant="v2_campaign"] { background: radial-gradient(ellipse at 80% 50%, color-mix(in srgb, var(--bg) 88%, white) 0%, var(--bg) 65%, var(--bg) 100%); }
+body[data-variant="v2_campaign"] .asset { flex-direction: row-reverse; }
+body[data-variant="v2_campaign"] .content-block { padding-left: 0; padding-right: var(--space-6); }
+body[data-variant="v2_campaign"] .logo-block { border-right: none; border-left: 1px solid color-mix(in srgb, var(--acento) 25%, transparent); padding-right: 0; padding-left: var(--space-6); }
+body[data-variant="v2_campaign"] .headline { font-size: 52px; font-weight: 900; }
+body[data-variant="v2_campaign"] .accent-bar { opacity: 1; height: 6px; }
+body[data-variant="v2_lanzamiento"] .headline { font-size: 50px; font-weight: 900; }
+body[data-variant="v2_lanzamiento"] .accent-line { width: var(--space-10); height: 4px; }
+body[data-variant="v2_lanzamiento"] .accent-bar { opacity: 1; height: 6px; background: linear-gradient(90deg, var(--acento-2), var(--acento)); }
+body[data-variant="v3_comunidad"] .asset { flex-direction: column; justify-content: center; gap: var(--space-3); text-align: center; padding: var(--space-4); }
+body[data-variant="v3_comunidad"] .logo-block { flex-direction: row; width: auto; border-right: none; padding-right: 0; gap: var(--space-3); }
+body[data-variant="v3_comunidad"] .content-block { align-items: center; padding-left: 0; }
+body[data-variant="v3_comunidad"] .headline { font-size: 38px; }
+
 .contract-fields { display: none !important; }
 </style>
 </head>

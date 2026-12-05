@@ -145,6 +145,21 @@ body[data-variant="v2_compact"] .divider { height: 76px; }
 body[data-variant="v1_horizontal"] .v1-only { display: inline; }
 body[data-variant="v2_compact"] .v2-only { display: inline; }
 
+/* VARIANTES TAXONOMIA */
+
+body[data-variant="v1_editorial"] .asset { padding-right: var(--space-6); gap: var(--space-5); }
+body[data-variant="v1_editorial"] .wordmark { font-size: var(--type-3xl); }
+body[data-variant="v1_editorial"] .v1-only { display: inline; }
+body[data-variant="v2_marketing"] .logo-block { width: 84px; height: 84px; }
+body[data-variant="v2_marketing"] .wordmark { font-size: 40px; }
+body[data-variant="v2_marketing"] .tagline.v2-only { display: inline; color: var(--acento); font-weight: 700; }
+body[data-variant="v2_marketing"] .accent-bar { height: 6px; background: linear-gradient(90deg, var(--acento), var(--acento-2)); }
+body[data-variant="v3_transactional"] .logo-block { width: 64px; height: 64px; }
+body[data-variant="v3_transactional"] .wordmark { font-size: var(--type-2xl); }
+body[data-variant="v3_transactional"] .divider { height: 64px; }
+body[data-variant="v3_transactional"] .tagline, body[data-variant="v3_transactional"] .v1-only, body[data-variant="v3_transactional"] .v2-only { display: none; }
+body[data-variant="v3_transactional"] .url { color: var(--texto); font-weight: 700; }
+
 .contract-fields { display: none !important; }
 </style>
 </head>
