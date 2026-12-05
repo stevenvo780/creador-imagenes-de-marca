@@ -188,9 +188,9 @@
       "id": "ig_carousel",
       "template": "ig_carousel.html",
       "ancho": 1080,
-      "alto": 1080,
+      "alto": 1350,
       "plataforma": "instagram",
-      "descripcion": "Instagram carousel slide (1:1)"
+      "descripcion": "Instagram carousel slide (4:5)"
     },
     {
       "id": "x_header",
@@ -204,7 +204,7 @@
       "id": "fb_cover",
       "template": "fb_cover.html",
       "ancho": 1640,
-      "alto": 856,
+      "alto": 624,
       "plataforma": "facebook",
       "descripcion": "Facebook cover photo"
     },
@@ -227,18 +227,18 @@
     {
       "id": "web_hero_mobile",
       "template": "web_hero_mobile.html",
-      "ancho": 1080,
-      "alto": 1920,
+      "ancho": 750,
+      "alto": 1334,
       "plataforma": "web",
       "descripcion": "Hero web mobile (9:16)"
     },
     {
       "id": "email_header",
       "template": "email_header.html",
-      "ancho": 1200,
-      "alto": 400,
+      "ancho": 600,
+      "alto": 300,
       "plataforma": "email",
-      "descripcion": "Email newsletter header (3:1)"
+      "descripcion": "Email newsletter header (2:1)"
     },
     {
       "id": "banner_ad",
