@@ -39,6 +39,9 @@ jobs:
       - name: Type check — mypy
         run: python -m mypy eikon_core webapp
 
+      - name: Install Playwright
+        run: python -m playwright install --with-deps chromium
+
       - name: Coverage — pytest
         run: |
           python -m pytest --cov --cov-report=term-missing tests/ webapp/tests/ publisher_worker/tests/
