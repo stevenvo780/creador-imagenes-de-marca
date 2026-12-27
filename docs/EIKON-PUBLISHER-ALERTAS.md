@@ -66,7 +66,8 @@ a lo sumo una ventana de más, que sólo causa consultas.
 
 El cubo es propio y privado. La identidad de Cloud Run necesita
 `roles/storage.objectUser` en él; la de server2, una cuenta de servicio aparte
-con `roles/storage.objectViewer` sólo en ese cubo. El JSON lleva el mismo dueño y
+con `roles/storage.legacyObjectReader` sólo en ese cubo (server2 sólo descarga ese
+objeto, no lista). El JSON lleva el mismo dueño y
 modo que el token del worker. server2 no necesita paquetes Python nuevos: usa
 `httpx`, ya instalado, y `/usr/bin/openssl`.
 
