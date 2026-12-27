@@ -38,6 +38,7 @@ from .ledger import (
 )
 from .policies import lock_tenant, require_active_policy, require_owner
 from .provider_results import _provider_result as _provider_result
+from .schedule_signal import publish as publish_schedule
 from .vault import unseal
 
 DBUrl = str | Path | None
@@ -68,6 +69,14 @@ def hold_claim(
     db_url: DBUrl, principal: dict, claim_id: str, contract_hash: str, reason: str, now: int
 ) -> dict:
     """Retención durable antes de POST; nunca convierte un claim en autorización."""
+    result = _hold_claim(db_url, principal, claim_id, contract_hash, reason, now)
+    publish_schedule(db_url, principal["tenant_id"], now)
+    return result
+
+
+def _hold_claim(
+    db_url: DBUrl, principal: dict, claim_id: str, contract_hash: str, reason: str, now: int
+) -> dict:
     if not isinstance(reason, str) or reason not in PRESTART_HOLD_REASONS:
         raise InvalidInput("invalid_prestart_reason")
     with db.connect(db_url) as con:
@@ -419,6 +428,13 @@ def _retain(con: db.DualConnection, row: dict, now: int, reasons: list[str]) -> 
 
 
 def schedule_revision(db_url: DBUrl, tenant_id: int, revision_id: int, now: int) -> dict:
+    result = _schedule_revision(db_url, tenant_id, revision_id, now)
+    # Ya confirmada en la base: repetir ante 503 no duplica y vuelve a escribir.
+    publish_schedule(db_url, tenant_id, now, required=True)
+    return result
+
+
+def _schedule_revision(db_url: DBUrl, tenant_id: int, revision_id: int, now: int) -> dict:
     positive_integer(now, "invalid_time", allow_zero=True)
     with db.connect(db_url) as con:
         lock_tenant(con, tenant_id)
@@ -465,6 +481,13 @@ def schedule_revision(db_url: DBUrl, tenant_id: int, revision_id: int, now: int)
 
 
 def claim_due(db_url: DBUrl, principal: dict, now: int) -> Claim | None:
+    claim = _claim_due(db_url, principal, now)
+    # También sin claim: el control diario del publicador refresca el archivo.
+    publish_schedule(db_url, principal["tenant_id"], now)
+    return claim
+
+
+def _claim_due(db_url: DBUrl, principal: dict, now: int) -> Claim | None:
     with db.connect(db_url) as con:
         tenant = _tenant(principal)
         lock_tenant(con, tenant)
@@ -940,7 +963,7 @@ def report_attempt(
         ).fetchone()
         if row is None:
             raise NotFound()
-        return _report(
+        answer = _report(
             con,
             row,
             attempt_id,
@@ -950,6 +973,8 @@ def report_attempt(
             f"worker:{principal['grant_id']}",
             confirmed=confirmation,
         )
+    publish_schedule(db_url, tenant, now)
+    return answer
 
 
 def reconcile_attempt(
@@ -989,6 +1014,14 @@ def reconcile_attempt(
 
 
 def cancel_delivery(
+    db_url: DBUrl, tenant_id: int, owner_id: int, delivery_id: int, now: int
+) -> dict:
+    result = _cancel_delivery(db_url, tenant_id, owner_id, delivery_id, now)
+    publish_schedule(db_url, tenant_id, now)
+    return result
+
+
+def _cancel_delivery(
     db_url: DBUrl, tenant_id: int, owner_id: int, delivery_id: int, now: int
 ) -> dict:
     with db.connect(db_url) as con:
