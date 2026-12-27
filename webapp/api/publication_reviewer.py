@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, StrictInt, StrictStr, ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from webapp.api.deps import get_settings, get_storage
 from webapp.api.publications import _body
@@ -80,7 +81,8 @@ async def evaluate(
         # Dos fases durables: un replay exacto recupera la programación tras pérdida de ACK.
         # La segunda transacción revalida autorización e historia; approve no garantiza envío.
         result["delivery"] = (
-            schedule_revision(
+            await run_in_threadpool(
+                schedule_revision,
                 get_settings(request).db_url,
                 principal["tenant_id"],
                 result["decision"]["revision_id"],

@@ -26,7 +26,7 @@ def main():
         graph = os.environ["EIKON_PUBLISHER_GRAPH_VERSION"]
         client = WorkerClient(os.environ["EIKON_PUBLISHER_ORIGIN"], token, tenant_id=tenant)
         box = Outbox(os.environ["EIKON_PUBLISHER_OUTBOX"], tenant_id=tenant)
-        gate = Gate.from_environment(tenant, os.environ["EIKON_PUBLISHER_OUTBOX"])
+        gate = Gate.from_environment(tenant, os.environ["EIKON_PUBLISHER_OUTBOX"], token)
         warning = None
         if gate:
             started = int(time.time())

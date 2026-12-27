@@ -71,8 +71,11 @@ def gate_snapshot(tenant):
         return False, None
     try:
         outbox = Path(config["EIKON_PUBLISHER_OUTBOX"])
-        return True, json.loads(outbox.with_name("gate.json").read_text())
-    except (OSError, ValueError, KeyError):
+        gate = json.loads(outbox.with_name("gate.json").read_text())
+        # La huella del token no sale de server2.
+        gate.pop("token_sha256", None)
+        return True, gate
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return True, None
 
 
@@ -158,6 +161,15 @@ def schedule_notices(value, now):
         )
         for stamp in gate.get("missed") or []
     )
+    result.extend(
+        (
+            f"maybe_missed:{stamp}",
+            stamp,
+            "[Eikon/server2] El archivo de horas no sirve y una publicación pudo caducar; "
+            f"revisar el calendario. Su ventana cerró {local_time(stamp)}.",
+        )
+        for stamp in gate.get("possibly_missed") or []
+    )
     pending = gate.get("pending_since")
     if pending and now - pending > STUCK_OUTBOX:
         result.append(
@@ -208,6 +220,11 @@ def notify_snapshot(value, state_file, send, now):
     state = json.loads(state_file.read_text()) if state_file.exists() else {}
     sent = 0
     current = notices(value, now)
+    # Una sola lectura puede caer en mitad de un reinicio: se exigen dos seguidas.
+    down = any(notice[0] == "timer_down" for notice in current)
+    state["_timer_reads"] = state.get("_timer_reads", 0) + 1 if down else 0
+    if state["_timer_reads"] < 2:
+        current = [notice for notice in current if notice[0] != "timer_down"]
     for key in CONDITIONS:
         # Resuelta la condición, una recaída vuelve a avisar de inmediato.
         if key not in {notice[0] for notice in current}:
@@ -218,7 +235,7 @@ def notify_snapshot(value, state_file, send, now):
         seen = previous.get("event") == event
         # Una falla recuperada se avisa una vez; los vencimientos se recuerdan diariamente.
         due = not previous or (
-            not key.startswith("missed:")
+            not key.startswith(("missed:", "maybe_missed:"))
             and now - previous["sent_at"] >= cooldown
             and (not seen or key not in EVENTS)
         )
@@ -286,6 +303,7 @@ def simulate(send, now):
             "last_run_at": now - 3600,
             "warning": {"reason": "schedule_missing", "at": now},
             "missed": [now],
+            "possibly_missed": [now],
         },
     }
 
@@ -294,7 +312,9 @@ def simulate(send, now):
 
     with tempfile.TemporaryDirectory() as directory:
         state_file = Path(directory) / "state.json"
+        # Dos lecturas: el aviso de temporizador detenido exige confirmación.
         sent = notify_snapshot(fake, state_file, marked, now)
+        sent += notify_snapshot(fake, state_file, marked, now + 60)
         save_json(state_file, {"_ssh": {"since": now - 3600}})
         return sent + notify_unreachable(state_file, marked, now)
 

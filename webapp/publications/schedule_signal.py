@@ -5,7 +5,9 @@ toca. Sin ``EIKON_PUBLISHER_SCHEDULE_URI`` no se escribe nada.
 
 La escritura es optimista: se toma la generación del objeto, después se lee la
 base y sólo se reemplaza si nadie escribió entretanto. Así una escritura lenta
-nunca pisa con horas viejas a otra más nueva.
+nunca pisa con horas viejas a otra más nueva. La base se lee con el lock de la
+empresa: quien programa escribe su ventana antes de confirmar y nadie puede
+reescribir el archivo sin ella.
 """
 
 from __future__ import annotations
@@ -15,38 +17,47 @@ import hashlib
 import json
 import logging
 import os
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from webapp import db
 
 from .contracts import PublicationError
+from .policies import lock_tenant
 
 ENV = "EIKON_PUBLISHER_SCHEDULE_URI"
 MISSED_SECONDS = 7 * 86400
+# Plazo total de Storage por acción; un intento suelto no pasa de 5 s.
+DEADLINE = 10.0
 _ATTEMPTS = 5
 _log = logging.getLogger(__name__)
 _gcs_client = None
 
 
 class ScheduleSignalUnavailable(PublicationError):
-    """La entrega quedó guardada, pero el publicador aún no conoce su hora."""
+    """No se pudo anotar la hora: no se programó nada y hay que repetir."""
 
     status_code = 503
     code = "schedule_signal_unavailable"
 
 
 def document(db_url: str | Path | None, tenant_id: int, now: int) -> dict:
-    """Ventanas sin intento iniciado, ni canceladas ni sustituidas por otra revisión."""
     with db.connect(db_url) as con:
-        rows = con.execute(
-            "SELECT d.due_at,d.expires_at FROM publication_deliveries d "
-            "WHERE d.tenant_id=? AND d.started_at IS NULL AND d.state<>'cancelled' AND d.expires_at>? "
-            "AND NOT EXISTS (SELECT 1 FROM publication_revision_supersessions s "
-            "WHERE s.tenant_id=d.tenant_id AND s.predecessor_id=d.revision_id) "
-            "ORDER BY d.due_at,d.expires_at",
-            (tenant_id, now - MISSED_SECONDS),
-        ).fetchall()
+        lock_tenant(con, tenant_id)
+        return _document(con, tenant_id, now)
+
+
+def _document(con: db.DualConnection, tenant_id: int, now: int) -> dict:
+    """Ventanas sin intento iniciado, ni canceladas ni sustituidas por otra revisión."""
+    rows = con.execute(
+        "SELECT d.due_at,d.expires_at FROM publication_deliveries d "
+        "WHERE d.tenant_id=? AND d.started_at IS NULL AND d.state<>'cancelled' AND d.expires_at>? "
+        "AND NOT EXISTS (SELECT 1 FROM publication_revision_supersessions s "
+        "WHERE s.tenant_id=d.tenant_id AND s.predecessor_id=d.revision_id) "
+        "ORDER BY d.due_at,d.expires_at",
+        (tenant_id, now - MISSED_SECONDS),
+    ).fetchall()
     windows = {(r["due_at"], r["expires_at"]) for r in rows if r["expires_at"] > now}
     return {
         "version": 1,
@@ -63,16 +74,16 @@ class _FileObject:
     def __init__(self, path: str) -> None:
         self.path = Path(path)
 
-    def generation(self) -> str:
+    def generation(self, _left: float) -> str:
         try:
             return hashlib.sha256(self.path.read_bytes()).hexdigest()
         except FileNotFoundError:
             return ""
 
-    def replace(self, body: str, generation: str) -> bool:
+    def replace(self, body: str, generation: str, _left: float) -> bool:
         with open(f"{self.path}.lock", "w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            if self.generation() != generation:
+            if self.generation(_left) != generation:
                 return False
             temporary = Path(f"{self.path}.tmp")
             temporary.write_text(body)
@@ -90,14 +101,16 @@ class _GCSObject:
         self.bucket = _gcs_client.bucket(bucket)
         self.name = name
 
-    def generation(self) -> str:
+    def generation(self, left: float) -> str:
         from google.cloud.storage.retry import DEFAULT_RETRY
 
-        blob = self.bucket.get_blob(self.name, timeout=5, retry=DEFAULT_RETRY.with_timeout(10))
+        blob = self.bucket.get_blob(
+            self.name, timeout=min(5, left), retry=DEFAULT_RETRY.with_timeout(left)
+        )
         # "0" como precondición exige que el objeto todavía no exista.
         return "0" if blob is None else str(blob.generation)
 
-    def replace(self, body: str, generation: str) -> bool:
+    def replace(self, body: str, generation: str, left: float) -> bool:
         from google.api_core.exceptions import PreconditionFailed
         from google.cloud.storage.retry import DEFAULT_RETRY
 
@@ -108,8 +121,8 @@ class _GCSObject:
                 body,
                 content_type="application/json",
                 if_generation_match=int(generation),
-                timeout=5,
-                retry=DEFAULT_RETRY.with_timeout(10),
+                timeout=min(5, left),
+                retry=DEFAULT_RETRY.with_timeout(left),
             )
         except PreconditionFailed:
             return False
@@ -127,22 +140,47 @@ def _target(template: str, tenant_id: int) -> _FileObject | _GCSObject:
     raise ValueError("schedule_uri_invalid")
 
 
-def publish(db_url: str | Path | None, tenant_id: int, now: int, *, required: bool = False) -> None:
-    """Refresca el archivo tras un cambio ya confirmado en la base.
+def deadline() -> float:
+    return time.monotonic() + DEADLINE
 
-    ``required`` se usa al programar: el llamador recibe 503 y repetir la misma
-    acción es idempotente. En los demás cambios un fallo sólo se registra; el
+
+def _left(until: float) -> float:
+    left = until - time.monotonic()
+    if left <= 0:
+        raise TimeoutError("schedule_deadline")
+    return left
+
+
+def publish(
+    db_url: str | Path | None,
+    tenant_id: int,
+    now: int,
+    *,
+    required: bool = False,
+    con: db.DualConnection | None = None,
+    until: float | None = None,
+) -> None:
+    """Refresca el archivo de una empresa.
+
+    ``con`` es la transacción, con el lock de la empresa, de quien aún no
+    confirmó: el archivo incluye su cambio antes de que exista para los demás.
+    ``required`` se usa ahí: si no se puede escribir, el 503 revierte todo y se
+    repite la acción. En los demás cambios un fallo sólo se registra; el
     publicador detecta que el archivo no se refrescó y avisa.
     """
     template = os.environ.get(ENV)
     if not template:
         return
+    until = deadline() if until is None else until
     try:
         target = _target(template, tenant_id)
         for _ in range(_ATTEMPTS):
-            generation = target.generation()
-            body = json.dumps(document(db_url, tenant_id, now), separators=(",", ":"))
-            if target.replace(body, generation):
+            generation = target.generation(_left(until))
+            value = (
+                document(db_url, tenant_id, now) if con is None else _document(con, tenant_id, now)
+            )
+            body = json.dumps(value, separators=(",", ":"))
+            if target.replace(body, generation, _left(until)):
                 return
         raise TimeoutError("schedule_concurrent_writes")
     except Exception as exc:

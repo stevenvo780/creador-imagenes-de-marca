@@ -78,7 +78,12 @@ def test_first_run_and_daily_control(server):
     assert server.gate.decide(server.box, at(8, 51)).reason == "daily_control"
     ran(server, at(8, 51))
     write(server.file, at(8, 51))
-    assert server.gate.decide(server.box, at(20)).reason is None
+    assert server.gate.decide(server.box, at(22, 34)).reason is None
+    # Segundo control, antes del tramo en que se publica.
+    assert server.gate.decide(server.box, at(22, 35)).reason == "daily_control"
+    ran(server, at(22, 35))
+    write(server.file, at(22, 35))
+    assert server.gate.decide(server.box, at(23, 59)).reason is None
 
 
 def test_pending_outbox_always_calls(server):
@@ -109,10 +114,12 @@ def test_unusable_file_warns_and_follows_the_previous_timetable(server, setup, w
     for now, reason in [
         (at(11, 0), None),
         (at(12, 1), "fallback"),
-        (at(22, 39), "fallback"),  # 18:00 pendiente
+        (at(22, 34), "fallback"),  # 18:00 pendiente
     ]:
         decision = server.gate.decide(server.box, now)
         assert (decision.reason, decision.warning) == (reason, warning)
+        if decision.call:
+            ran(server, now)
     ran(server, at(22, 39))
     for now in (at(22, 40), at(23, 30), at(0, 59, day=11)):
         assert server.gate.decide(server.box, now).reason == "fallback"
@@ -131,6 +138,66 @@ def test_known_hours_survive_a_lost_file(server):
     assert (decision.reason, decision.warning) == ("window", "schedule_missing")
 
 
+def test_expired_window_still_listed_keeps_calling_despite_clock_skew(server):
+    due = at(14, 30)
+    write(server.file, due + 3590, [(due, due + 3600)])
+    for now in (due + 3601, due + 3661, due + 3721):
+        ran(server, now - 60)
+        assert server.gate.decide(server.box, now).reason == "after_window"
+
+
+def test_remembered_window_is_retried_within_the_clock_margin(server):
+    due = at(14, 30)
+    write(server.file, at(14), [(due, due + 3600)])
+    ran(server, at(14))
+    server.gate.decide(server.box, at(14, 1))
+    server.file.unlink()
+    ran(server, due + 3601)
+    assert server.gate.decide(server.box, due + 3660).reason == "after_window"
+    ran(server, due + 3900)
+    assert server.gate.decide(server.box, due + 3960).reason is None
+
+
+def test_bad_file_with_an_expired_window_reports_a_possible_loss(server):
+    due = at(14, 30)
+    write(server.file, at(14), [(due, due + 3600)])
+    ran(server, at(14))
+    server.gate.decide(server.box, at(14, 1))
+    assert "possibly_missed" not in json.loads(server.path.read_text())
+    server.file.write_text("roto")
+    server.gate.decide(server.box, due + 3599)
+    assert json.loads(server.path.read_text())["possibly_missed"] == []
+    server.gate.decide(server.box, due + 3600)
+    state = json.loads(server.path.read_text())
+    assert state["possibly_missed"] == [due + 3600]
+    value = healthy(due + 3600, **{k: state[k] for k in ("possibly_missed",)})
+    (notice,) = monitor.notices(value, due + 3600)
+    assert notice[0] == f"maybe_missed:{due + 3600}"
+    assert "pudo caducar; revisar" in notice[2]
+
+
+def test_changed_token_or_failed_call_is_never_taken_as_proven(tmp_path):
+    box = Outbox(tmp_path / "outbox.sqlite3", tenant_id=17)
+    file, state = tmp_path / "schedule.json", tmp_path / "gate.json"
+    write(file, at(10))
+    old = Gate(f"file://{file}", state, 17, token="SYNTHETIC_ONE")
+    assert old.decide(box, at(10)).call
+    old.succeeded(at(10))
+    assert old.decide(box, at(10, 1)).reason is None
+    new = Gate(f"file://{file}", state, 17, token="SYNTHETIC_TWO")
+    # Sin confirmar la consulta, cada barrido insiste.
+    for minute in (2, 3):
+        assert new.decide(box, at(10, minute)).reason == "credential_changed"
+    new.succeeded(at(10, 3))
+    assert new.decide(box, at(10, 4)).reason is None
+    assert "SYNTHETIC" not in state.read_text()
+    # Una consulta que no terminó bien se repite con el mismo token.
+    write(file, at(10), [(at(10, 6), at(10, 7))])
+    assert new.decide(box, at(10, 5)).reason == "window"
+    write(file, at(10, 8))
+    assert new.decide(box, at(10, 20)).reason == "unconfirmed"
+
+
 def test_corrupt_state_or_internal_error_calls(server):
     write(server.file, at(7))
     server.path.write_text("{")
@@ -141,7 +208,7 @@ def test_corrupt_state_or_internal_error_calls(server):
 
 def test_gate_is_absent_without_configuration(monkeypatch, tmp_path):
     monkeypatch.delenv("EIKON_PUBLISHER_SCHEDULE_URI", raising=False)
-    assert Gate.from_environment(17, str(tmp_path / "outbox")) is None
+    assert Gate.from_environment(17, str(tmp_path / "outbox"), "SYNTHETIC") is None
 
 
 def test_client_waits_for_cold_start():
@@ -253,11 +320,17 @@ def healthy(now, **gate):
 def test_stopped_timer_and_stale_heartbeat_alert_and_realert(tmp_path):
     now, state, sent = at(10), tmp_path / "state.json", []
     stopped = healthy(now, last_run_at=now - 601) | {"timer_active": False}
-    assert monitor.notify_snapshot(stopped, state, sent.append, now) == 2
-    assert monitor.notify_snapshot(stopped, state, sent.append, now + 60) == 0
-    assert monitor.notify_snapshot(healthy(now + 120), state, sent.append, now + 120) == 0
-    again = healthy(now + 180) | {"timer_enabled": False}
-    assert monitor.notify_snapshot(again, state, sent.append, now + 180) == 1
+    # La primera lectura avisa del latido viejo; el temporizador espera confirmación.
+    assert monitor.notify_snapshot(stopped, state, sent.append, now) == 1
+    assert monitor.notify_snapshot(stopped, state, sent.append, now + 60) == 1
+    assert "no está activo" in sent[-1]
+    assert monitor.notify_snapshot(stopped, state, sent.append, now + 120) == 0
+    assert monitor.notify_snapshot(healthy(now + 180), state, sent.append, now + 180) == 0
+    again = healthy(now + 240) | {"timer_enabled": False}
+    assert monitor.notify_snapshot(again, state, sent.append, now + 240) == 0
+    assert monitor.notify_snapshot(healthy(now + 300), state, sent.append, now + 300) == 0
+    assert monitor.notify_snapshot(again, state, sent.append, now + 360) == 0
+    assert monitor.notify_snapshot(again, state, sent.append, now + 420) == 1
     # Un barrido largo en curso no es un temporizador detenido.
     busy = healthy(now, last_run_at=now - 900) | {"service_running": True}
     assert monitor.notices(busy, now) == []
@@ -332,12 +405,12 @@ def test_watch_no_longer_fails_silently(monkeypatch, tmp_path, failure):
 
 def test_simulation_marks_every_sample():
     sent = []
-    assert monitor.simulate(sent.append, at(10)) == 5
-    assert len(sent) == 5 and all(m.startswith("[PRUEBA SIMULADA] ") for m in sent)
+    assert monitor.simulate(sent.append, at(10)) == 6
+    assert len(sent) == 6 and all(m.startswith("[PRUEBA SIMULADA] ") for m in sent)
 
 
 def test_snapshot_reads_timer_and_heartbeat(monkeypatch, tmp_path):
-    (tmp_path / "gate.json").write_text('{"last_run_at": 5}')
+    (tmp_path / "gate.json").write_text('{"last_run_at": 5, "token_sha256": "SYNTHETIC"}')
     config = {
         "EIKON_PUBLISHER_SCHEDULE_URI": "gs://bucket/object",
         "EIKON_PUBLISHER_OUTBOX": str(tmp_path / "outbox.sqlite3"),

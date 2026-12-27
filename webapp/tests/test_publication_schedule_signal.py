@@ -1,14 +1,17 @@
 """Archivo de horas que escribe Eikón: cada cambio, fallos y escrituras cruzadas."""
 
 import json
+import threading
 from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
 from google.api_core.exceptions import PreconditionFailed
 
 from webapp.publications import deliveries, schedule_signal
 from webapp.publications.campaigns import archive_campaign
 from webapp.publications.schedule_signal import ScheduleSignalUnavailable
+from webapp.tests import test_publication_decisions as decisions
 from webapp.tests import test_publication_delivery_concurrency as shared
 from webapp.tests.test_publication_campaigns import freeze
 from webapp.tests.test_publication_delivery_concurrency import history, prepared, scheduled
@@ -17,6 +20,7 @@ campaign_case = shared.campaign_case
 campaign_clients = shared.campaign_clients
 delivery_case = shared.delivery_case
 isolated_db = shared.isolated_db
+decision_case = decisions.decision_case
 
 
 @pytest.fixture
@@ -103,7 +107,11 @@ def test_superseding_a_revision_drops_its_window(signal):
     assert read(file)["windows"] == []
 
 
-def test_failed_write_on_scheduling_is_an_error_and_retry_is_idempotent(signal, monkeypatch):
+def calendar(c):
+    return deliveries.list_calendar(c["url"], c["a"]["tenant"], c["a"]["owner"])["items"]
+
+
+def test_failed_write_on_scheduling_commits_nothing_and_retry_works(signal, monkeypatch):
     c, file = signal
     history(c)
     path = f"/api/v1/publications/calendar/revisions/{c['revision']['id']}/schedule"
@@ -111,10 +119,123 @@ def test_failed_write_on_scheduling_is_an_error_and_retry_is_idempotent(signal, 
     failed = c["a"]["client"].post(path, json={})
     assert failed.status_code == 503
     assert failed.json() == {"detail": "schedule_signal_unavailable"}
+    assert calendar(c) == []
     monkeypatch.setenv(schedule_signal.ENV, f"file://{file.parent}/tenant-{{tenant}}.json")
-    assert c["a"]["client"].post(path, json={}).status_code == 200
-    calendar = deliveries.list_calendar(c["url"], c["a"]["tenant"], c["a"]["owner"])["items"]
-    assert len(calendar) == 1 and len(read(file)["windows"]) == 1
+    for _ in range(2):
+        assert c["a"]["client"].post(path, json={}).status_code == 200
+    assert len(calendar(c)) == 1 and len(read(file)["windows"]) == 1
+
+
+def schedule(c):
+    return deliveries.schedule_revision(c["url"], c["a"]["tenant"], c["revision"]["id"], c["now"])
+
+
+class Died(BaseException):
+    """La instancia desaparece: nada captura esto."""
+
+
+def test_dying_before_commit_leaves_only_an_extra_window(signal, monkeypatch):
+    c, file = signal
+    history(c)
+    replace = schedule_signal._FileObject.replace
+
+    def die(target, *args):
+        replace(target, *args)
+        raise Died
+
+    monkeypatch.setattr(schedule_signal._FileObject, "replace", die)
+    with pytest.raises(Died):
+        schedule(c)
+    assert calendar(c) == [] and len(read(file)["windows"]) == 1
+
+
+def test_dying_after_commit_keeps_the_window(signal, monkeypatch):
+    c, file = signal
+    history(c)
+    publish = deliveries.publish_schedule
+
+    def die(*args, **kwargs):
+        if not kwargs.get("required"):
+            raise Died
+        publish(*args, **kwargs)
+
+    monkeypatch.setattr(deliveries, "publish_schedule", die)
+    with pytest.raises(Died):
+        schedule(c)
+    (row,) = calendar(c)
+    assert read(file)["windows"] == [[row["due_at"], row["expires_at"]]]
+
+
+def test_no_other_writer_can_drop_a_window_before_commit(signal, monkeypatch):
+    c, file = signal
+    history(c)
+    replace = schedule_signal._FileObject.replace
+    others, blocked = [], []
+
+    def interleave(target, *args):
+        done = replace(target, *args)
+        if not others:
+            # Como un claim que termina justo ahora y refresca el archivo.
+            other = threading.Thread(
+                target=schedule_signal.publish, args=(c["url"], c["a"]["tenant"], c["now"])
+            )
+            others.append(other)
+            other.start()
+            other.join(0.5)
+            blocked.append(other.is_alive() and len(read(file)["windows"]) == 1)
+        return done
+
+    monkeypatch.setattr(schedule_signal._FileObject, "replace", interleave)
+    schedule(c)
+    others[0].join(10)
+    assert blocked == [True] and not others[0].is_alive()
+    assert len(read(file)["windows"]) == 1
+
+
+def test_retrying_the_evaluation_after_503_schedules_it(decision_case, tmp_path, monkeypatch):
+    c = decision_case
+    history(c)
+    material, answer = decisions.delivered(c), decisions.response()
+    payload = {
+        "expected_contract_hash": c["revision"]["contract_hash"],
+        "policy_version": 1,
+        "material_hashes": material["material_hashes"],
+        "model_receipt": decisions.receipt(c, material, answer),
+        "response": answer,
+    }
+    route = f"/api/v1/publications/reviewer/candidates/{c['revision']['id']}/evaluations"
+    headers = {"Authorization": f"Bearer {c['token']}"}
+    # Sin la cookie del dueño: el revisor sólo presenta su token.
+    client = TestClient(c["app"])
+    monkeypatch.setenv(schedule_signal.ENV, f"file://{tmp_path}/missing/{{tenant}}.json")
+    failed = client.post(route, headers=headers, json=payload)
+    assert (failed.status_code, failed.json()) == (503, {"detail": "schedule_signal_unavailable"})
+    assert calendar(c) == []
+    monkeypatch.setenv(schedule_signal.ENV, f"file://{tmp_path}/{{tenant}}.json")
+    retried = client.post(route, headers=headers, json=payload)
+    assert retried.status_code == 201 and retried.json()["delivery"]["state"] == "scheduled"
+    assert len(read(tmp_path / f"{c['a']['tenant']}.json")["windows"]) == 1
+
+
+def test_storage_has_a_total_deadline(delivery_case, monkeypatch):
+    c = delivery_case
+    clock, timeouts = [100.0], []
+
+    class Slow(Bucket):
+        def get_blob(self, _name, *, timeout, retry):
+            timeouts.append((timeout, retry.timeout))
+            clock[0] += 4
+
+        def upload(self, _body, **_kwargs):
+            raise PreconditionFailed("changed")
+
+    monkeypatch.setattr(schedule_signal.time, "monotonic", lambda: clock[0])
+    bucket = Slow()
+    monkeypatch.setattr(schedule_signal, "_gcs_client", SimpleNamespace(bucket=lambda _: bucket))
+    monkeypatch.setenv(schedule_signal.ENV, "gs://bucket/tenant-{tenant}.json")
+    with pytest.raises(ScheduleSignalUnavailable):
+        schedule_signal.publish(c["url"], c["a"]["tenant"], c["now"], required=True)
+    assert timeouts == [(5, 10.0), (5, 6.0), (2.0, 2.0)]
 
 
 @pytest.mark.parametrize("uri", ["file:///nonexistent/{tenant}", "gs://bucket/without-tenant"])

@@ -38,6 +38,7 @@ from .ledger import (
 )
 from .policies import lock_tenant, require_active_policy, require_owner
 from .provider_results import _provider_result as _provider_result
+from .schedule_signal import deadline as schedule_deadline
 from .schedule_signal import publish as publish_schedule
 from .vault import unseal
 
@@ -428,56 +429,61 @@ def _retain(con: db.DualConnection, row: dict, now: int, reasons: list[str]) -> 
 
 
 def schedule_revision(db_url: DBUrl, tenant_id: int, revision_id: int, now: int) -> dict:
-    result = _schedule_revision(db_url, tenant_id, revision_id, now)
-    # Ya confirmada en la base: repetir ante 503 no duplica y vuelve a escribir.
-    publish_schedule(db_url, tenant_id, now, required=True)
-    return result
-
-
-def _schedule_revision(db_url: DBUrl, tenant_id: int, revision_id: int, now: int) -> dict:
     positive_integer(now, "invalid_time", allow_zero=True)
     with db.connect(db_url) as con:
         lock_tenant(con, tenant_id)
-        revision = con.execute(
-            "SELECT * FROM publication_revisions WHERE tenant_id=? AND id=?",
-            (tenant_id, revision_id),
-        ).fetchone()
-        if revision is None:
-            raise NotFound()
-        s = json.loads(revision["frozen_json"])
-        row = con.execute(
-            "SELECT * FROM publication_deliveries WHERE tenant_id=? AND revision_id=?",
-            (tenant_id, revision_id),
-        ).fetchone()
-        if row is not None and (row["state"] not in _PRESTART or row["state"] == "reserved"):
-            return _public(row)
-        if row is not None and _worker_hold_event(con, row) is not None:
-            return _public(row)
-        if row is None:
-            # No crea autorización: estado inicial held hasta revalidación dentro del mismo lock.
-            con.execute(
-                "INSERT INTO publication_deliveries(tenant_id,revision_id,contract_hash,normalized_destination,media_sha256,due_at,expires_at,state,created_at) VALUES (?,?,?,?,?,?,?,'held',?)",
-                (
-                    tenant_id,
-                    revision_id,
-                    revision["contract_hash"],
-                    s["destination"],
-                    s["media"]["sha256"],
-                    s["scheduled_at_utc"],
-                    s["expires_at_utc"],
-                    now,
-                ),
-            )
-            row = _delivery(
-                con, tenant_id, db.get_last_insert_id(db_url, con, "publication_deliveries")
-            )
-        reasons, eligibility = _reasons(con, row, now)
+        result = _schedule_locked(db_url, con, tenant_id, revision_id, now)
+        # Antes de confirmar: si falla no queda nada programado, y si la
+        # instancia muere después, el publicador ya conoce la hora.
+        until = schedule_deadline()
+        publish_schedule(db_url, tenant_id, now, required=True, con=con, until=until)
+    publish_schedule(db_url, tenant_id, now, until=until)
+    return result
+
+
+def _schedule_locked(
+    db_url: DBUrl, con: db.DualConnection, tenant_id: int, revision_id: int, now: int
+) -> dict:
+    revision = con.execute(
+        "SELECT * FROM publication_revisions WHERE tenant_id=? AND id=?",
+        (tenant_id, revision_id),
+    ).fetchone()
+    if revision is None:
+        raise NotFound()
+    s = json.loads(revision["frozen_json"])
+    row = con.execute(
+        "SELECT * FROM publication_deliveries WHERE tenant_id=? AND revision_id=?",
+        (tenant_id, revision_id),
+    ).fetchone()
+    if row is not None and (row["state"] not in _PRESTART or row["state"] == "reserved"):
+        return _public(row)
+    if row is not None and _worker_hold_event(con, row) is not None:
+        return _public(row)
+    if row is None:
+        # No crea autorización: estado inicial held hasta revalidación dentro del mismo lock.
         con.execute(
-            "UPDATE publication_deliveries SET decision_id=? WHERE tenant_id=? AND id=?",
-            (eligibility["decision_id"], tenant_id, row["id"]),
+            "INSERT INTO publication_deliveries(tenant_id,revision_id,contract_hash,normalized_destination,media_sha256,due_at,expires_at,state,created_at) VALUES (?,?,?,?,?,?,?,'held',?)",
+            (
+                tenant_id,
+                revision_id,
+                revision["contract_hash"],
+                s["destination"],
+                s["media"]["sha256"],
+                s["scheduled_at_utc"],
+                s["expires_at_utc"],
+                now,
+            ),
         )
-        _retain(con, row, now, reasons)
-        return _public(_delivery(con, tenant_id, row["id"]))
+        row = _delivery(
+            con, tenant_id, db.get_last_insert_id(db_url, con, "publication_deliveries")
+        )
+    reasons, eligibility = _reasons(con, row, now)
+    con.execute(
+        "UPDATE publication_deliveries SET decision_id=? WHERE tenant_id=? AND id=?",
+        (eligibility["decision_id"], tenant_id, row["id"]),
+    )
+    _retain(con, row, now, reasons)
+    return _public(_delivery(con, tenant_id, row["id"]))
 
 
 def claim_due(db_url: DBUrl, principal: dict, now: int) -> Claim | None:

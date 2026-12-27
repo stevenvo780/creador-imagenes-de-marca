@@ -15,6 +15,7 @@ from PIL import Image, UnidentifiedImageError
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_PIXELS = 40_000_000
+_SCHEDULE_UNAVAILABLE = "schedule_signal_unavailable"
 _ERRORS = {
     401: ("unauthorized", "Clave inválida, caducada o revocada."),
     403: ("forbidden", "La clave no tiene el permiso requerido."),
@@ -59,6 +60,16 @@ class MediaTools:
             and re.fullmatch(r"[A-Za-z0-9._~-]+", self.api_key)
         )
 
+    @staticmethod
+    def _detail(response: httpx.Response) -> str | None:
+        """Sólo para comparar con códigos propios; el cuerpo nunca se devuelve."""
+        try:
+            value = response.json()
+        except ValueError:
+            return None
+        detail = value.get("detail") if isinstance(value, dict) else None
+        return detail if isinstance(detail, str) else None
+
     async def _request(
         self, method: str, route: str, resource: str, **kwargs: Any
     ) -> dict[str, Any]:
@@ -85,6 +96,13 @@ class MediaTools:
                 "redirect_refused",
                 "Eikón devolvió una redirección; revise la base configurada.",
                 response.status_code,
+            )
+        if response.status_code == 503 and self._detail(response) == _SCHEDULE_UNAVAILABLE:
+            return failure(
+                _SCHEDULE_UNAVAILABLE,
+                "No se pudo anotar la hora para el publicador y la publicación no quedó "
+                "programada: repite la misma solicitud.",
+                503,
             )
         if not 200 <= response.status_code < 300:
             code, message = _ERRORS.get(
