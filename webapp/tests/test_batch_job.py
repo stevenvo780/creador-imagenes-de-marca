@@ -599,6 +599,89 @@ def test_production_job_refuses_to_run_without_database_or_bucket(
     assert run_pending.main() == 2
 
 
+def test_abandoned_request_batch_expires_even_while_the_job_works(env: Env, google: Google) -> None:
+    env.batch("running", started_ago=30)
+    lost = env.batch(
+        runner=state.RUNNER_REQUEST, created_ago=state.REQUEST_PENDING_EXPIRY_SECONDS + 5
+    )
+    recent = env.batch(runner=state.RUNNER_REQUEST, created_ago=30)
+    with TestClient(env.app()) as client:
+        _login(client)
+        assert client.get(f"/api/v1/batches/{lost}").json()["status"] == "failed"
+        assert client.get(f"/api/v1/batches/{recent}").json()["status"] == "pending"
+
+
+def test_next_execution_closes_abandoned_request_batches(anydb: Env, renders: list[int]) -> None:
+    lost = anydb.batch(
+        runner=state.RUNNER_REQUEST, created_ago=state.REQUEST_PENDING_EXPIRY_SECONDS + 5
+    )
+    anydb.run_job()
+    assert anydb.status(lost) == "failed"
+    assert renders == []
+
+
+@pytest.mark.parametrize("first_status", ["pending", "running"])
+def test_closing_one_orphan_does_not_delay_the_next(
+    anydb: Env, google: Google, first_status: str
+) -> None:
+    old = state.PENDING_EXPIRY_SECONDS + 5
+    first = anydb.batch(
+        first_status,
+        created_ago=old,
+        started_ago=old if first_status == "running" else None,
+    )
+    second = anydb.batch(created_ago=old)
+    with TestClient(anydb.app()) as client:
+        _login(client)
+        for batch_id in (first, second):
+            assert client.get(f"/api/v1/batches/{batch_id}").json()["status"] == "failed"
+
+
+def test_batch_just_built_by_the_job_keeps_the_queue_alive(env: Env, google: Google) -> None:
+    done = env.batch("completed", started_ago=40)
+    with connect(env.db) as con:
+        con.execute("UPDATE batches SET finished_at = ? WHERE id = ?", (int(time.time()), done))
+    queued = env.batch(created_ago=state.PENDING_EXPIRY_SECONDS + 5)
+    with TestClient(env.app()) as client:
+        _login(client)
+        assert client.get(f"/api/v1/batches/{queued}").json()["status"] == "pending"
+
+
+# ── Autoprueba de la tarea ──────────────────────────────────────────────────
+
+
+def test_selftest_opens_chromium_and_touches_no_batch(
+    env: Env, renders: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("playwright")
+    batch_id = env.batch()
+    monkeypatch.setenv("DATABASE_URL", env.db)
+    monkeypatch.setenv("EIKON_BATCH_JOB", JOB)
+    monkeypatch.delenv("GCS_BUCKET", raising=False)
+    monkeypatch.setattr(run_pending, "get_storage", lambda base_dir: env.storage)
+    assert run_pending.main(["--selftest"]) == 0
+    assert env.status(batch_id) == "pending"
+    assert renders == []
+
+
+def test_selftest_fails_when_something_is_missing(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", env.db)
+    monkeypatch.delenv("EIKON_BATCH_JOB", raising=False)
+    assert run_pending.main(["--selftest"]) == 2
+
+    monkeypatch.setenv("EIKON_BATCH_JOB", JOB)
+
+    class _Broken(LocalStorage):
+        def save(self, tenant_id: int, relative_path: str, content: bytes) -> str:
+            raise PermissionError("sin permiso en el bucket")
+
+    monkeypatch.setattr(run_pending, "get_storage", lambda base_dir: _Broken(base_dir=env.tmp))
+    with pytest.raises(PermissionError):
+        run_pending.main(["--selftest"])
+
+
 # ── 6. Los lotes viejos sin marca no se tocan ───────────────────────────────
 
 
@@ -617,7 +700,7 @@ def test_old_unmarked_batches_are_never_touched_or_relaunched(
     before = [anydb.row(i) for i in old]
 
     anydb.run_job()
-    state.fail_stale_running(anydb.db)
+    state.fail_abandoned(anydb.db)
     with TestClient(anydb.app()) as client:
         _login(client)
         for batch_id in old:

@@ -3,6 +3,8 @@
 Arma los lotes pendientes marcados para la tarea y termina. Solo una ejecución
 trabaja a la vez; las demás salen enseguida. Se despliega con ``--max-retries 0``
 y ``--task-timeout 3600``.
+
+``--selftest`` comprueba base, almacenamiento y Chromium sin armar ningún lote.
 """
 
 from __future__ import annotations
@@ -17,10 +19,11 @@ import time
 from pathlib import Path
 
 from eikon_core.constants import OUTPUT_DIR
+from eikon_core.playwright_lazy import _get_playwright
 from webapp.config import REPO_ROOT, Settings, _is_production
-from webapp.jobs.state import fail_batch, fail_stale_running, job_lock, pending_job_batch_ids
+from webapp.jobs.state import fail_abandoned, fail_batch, job_lock, pending_job_batch_ids
 from webapp.jobs.trigger import JobTriggerError, trigger_job
-from webapp.jobs.worker import WorkerPool
+from webapp.jobs.worker import CHROMIUM_ARGS, WorkerPool
 from webapp.storage_backend import StorageBackend, get_storage
 
 logger = logging.getLogger(__name__)
@@ -65,8 +68,8 @@ class JobRun:
                     if not acquired:
                         logger.info("Otra ejecución está armando; esta termina.")
                         return
-                    for batch_id in fail_stale_running(db_url):
-                        logger.warning("Lote %d interrumpido: marcado como failed", batch_id)
+                    for batch_id in fail_abandoned(db_url):
+                        logger.warning("Lote %d abandonado: marcado como failed", batch_id)
                     while time.monotonic() < deadline:
                         pending = self._pending(attempted)
                         if not pending:
@@ -104,6 +107,29 @@ class JobRun:
             fail_batch(self.settings.db_url, batch_id, from_statuses=("pending",))
 
 
+async def selftest(settings: Settings, *, storage: StorageBackend | None = None) -> None:
+    """Lanza una excepción si la tarea no podría armar lotes. No toma ninguno."""
+    pending = pending_job_batch_ids(settings.db_url)
+    logger.info("Base de datos: bien (%d lotes pendientes de la tarea)", len(pending))
+
+    storage = storage or get_storage(base_dir=OUTPUT_DIR)
+    probe = "selftest/probe.txt"
+    storage.save(0, probe, b"ok")  # empresa 0: no existe
+    storage.delete(0, probe)
+    logger.info("Almacenamiento: bien")
+
+    apw, _ = _get_playwright()
+    async with apw() as pw:
+        browser = await pw.chromium.launch(headless=True, args=CHROMIUM_ARGS)
+        try:
+            page = await browser.new_page()
+            await page.set_content("<p>Eikon</p>")
+            await page.screenshot()
+        finally:
+            await browser.close()
+    logger.info("Chromium: bien")
+
+
 async def _run_until_sigterm(job: JobRun) -> int:
     task = asyncio.create_task(job.run())
 
@@ -120,13 +146,20 @@ async def _run_until_sigterm(job: JobRun) -> int:
     return 0
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     settings = Settings()
     if _is_production() and not (settings.db_url and os.environ.get("GCS_BUCKET")):
         # Sin ellos armaría sobre una base y un disco vacíos que se pierden al salir.
         logger.error("En producción la tarea necesita DATABASE_URL y GCS_BUCKET")
         return 2
+    if "--selftest" in (sys.argv[1:] if argv is None else argv):
+        if not settings.batch_job:
+            logger.error("Falta EIKON_BATCH_JOB: la tarea no podría pedir otra ejecución")
+            return 2
+        asyncio.run(asyncio.wait_for(selftest(settings), timeout=120))
+        logger.info("Autoprueba correcta; no se armó ningún lote")
+        return 0
     return asyncio.run(_run_until_sigterm(JobRun(settings)))
 
 

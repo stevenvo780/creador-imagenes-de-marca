@@ -28,6 +28,8 @@ BATCH_TIMEOUT_SECONDS = 5 * 60
 STALE_RUNNING_SECONDS = BATCH_TIMEOUT_SECONDS + 2 * 60
 # Un 'pending' tan viejo sin ninguna tarea activa: la ejecución no llegó a armarlo.
 PENDING_EXPIRY_SECONDS = 15 * 60
+# El de /api/v1/generate vive lo que su petición (60 s): pasado esto, se perdió.
+REQUEST_PENDING_EXPIRY_SECONDS = 2 * 60
 
 _JOB_LOCK_KEY = 2026122701
 _MARKED_PATTERN = f'%"{RUNNER_KEY}"%'
@@ -81,52 +83,71 @@ def fail_batch(
         return cursor.rowcount == 1
 
 
-def fail_stale_running(db_url: str | Path | None) -> list[int]:
-    """Cierra los lotes marcados que llevan en 'running' más que el tope."""
+def fail_abandoned(db_url: str | Path | None) -> list[int]:
+    """Cierra los lotes marcados que ya nadie va a terminar.
+
+    Son los que llevan en 'running' más que el tope y los 'pending' de una
+    petición que murió. Los 'pending' de la tarea no: esos se arman.
+    """
+    now = int(time.time())
     with connect(db_url) as con:
-        rows = con.execute(
+        running = con.execute(
             "SELECT id, spec_json FROM batches WHERE status = 'running' AND started_at < ? "
             "AND spec_json LIKE ?",
-            (int(time.time()) - STALE_RUNNING_SECONDS, _MARKED_PATTERN),
+            (now - STALE_RUNNING_SECONDS, _MARKED_PATTERN),
         ).fetchall()
+        pending = con.execute(
+            "SELECT id, spec_json FROM batches WHERE status = 'pending' AND created_at < ? "
+            "AND spec_json LIKE ?",
+            (now - REQUEST_PENDING_EXPIRY_SECONDS, _MARKED_PATTERN),
+        ).fetchall()
+    abandoned = [(row, "running") for row in running if batch_runner(row["spec_json"])]
+    abandoned += [
+        (row, "pending") for row in pending if batch_runner(row["spec_json"]) == RUNNER_REQUEST
+    ]
     return [
         int(row["id"])
-        for row in rows
-        if batch_runner(row["spec_json"])
-        and fail_batch(db_url, int(row["id"]), from_statuses=("running",))
+        for row, status in abandoned
+        if fail_batch(db_url, int(row["id"]), from_statuses=(status,))
     ]
 
 
 def _job_recently_active(db_url: str | Path | None) -> bool:
+    """¿La tarea está armando o acaba de terminar un lote?
+
+    Los cierres de huérfanos (sin ``started_at``, o dados por muertos tras el
+    tope) no cuentan: si no, cerrar uno retrasaría el cierre del siguiente.
+    """
     since = int(time.time()) - STALE_RUNNING_SECONDS
     with connect(db_url) as con:
         rows = con.execute(
             "SELECT spec_json FROM batches WHERE spec_json LIKE ? "
-            "AND ((status = 'running' AND started_at >= ?) OR finished_at >= ?)",
-            (_MARKED_PATTERN, since, since),
+            "AND ((status = 'running' AND started_at >= ?) "
+            "OR (finished_at >= ? AND finished_at - started_at < ?))",
+            (_MARKED_PATTERN, since, since, STALE_RUNNING_SECONDS),
         ).fetchall()
     return any(batch_runner(row["spec_json"]) == RUNNER_JOB for row in rows)
+
+
+def _is_abandoned(db_url: str | Path | None, row: dict[str, Any], runner: str) -> bool:
+    now = int(time.time())
+    if row.get("status") == "running":
+        return int(row.get("started_at") or now) < now - STALE_RUNNING_SECONDS
+    if row.get("status") != "pending":
+        return False
+    age = now - int(row["created_at"])
+    if runner == RUNNER_REQUEST:
+        return age > REQUEST_PENDING_EXPIRY_SECONDS
+    return age > PENDING_EXPIRY_SECONDS and not _job_recently_active(db_url)
 
 
 def reconcile_batch(db_url: str | Path | None, row: dict[str, Any]) -> dict[str, Any]:
     """Al leer el estado: cierra un lote marcado que ya nadie va a terminar."""
     runner = batch_runner(row.get("spec_json"))
-    if runner is None:
+    if runner is None or not _is_abandoned(db_url, row, runner):
         return row
-    now = int(time.time())
-    status = row.get("status")
     batch_id = int(row["id"])
-    if status == "running" and int(row.get("started_at") or now) < now - STALE_RUNNING_SECONDS:
-        fail_batch(db_url, batch_id, from_statuses=("running",))
-    elif (
-        status == "pending"
-        and runner == RUNNER_JOB
-        and int(row["created_at"]) < now - PENDING_EXPIRY_SECONDS
-        and not _job_recently_active(db_url)
-    ):
-        fail_batch(db_url, batch_id, from_statuses=("pending",))
-    else:
-        return row
+    fail_batch(db_url, batch_id, from_statuses=(str(row["status"]),))
     with connect(db_url) as con:
         fresh = con.execute("SELECT * FROM batches WHERE id = ?", (batch_id,)).fetchone()
     return fresh or row
