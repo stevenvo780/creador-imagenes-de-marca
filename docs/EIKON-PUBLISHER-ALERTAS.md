@@ -39,8 +39,9 @@ server2 sigue corriendo cada minuto, lee ese objeto sin llamar a Eikón y sólo
 llama (`publisher_worker/gate.py`):
 
 - desde un minuto antes de una hora programada hasta que caduca, y después
-  mientras el archivo conserve la ventana vencida (si sólo la recuerda, hasta una
-  consulta buena 5 minutos posterior al vencimiento, por desfase de relojes);
+  mientras un archivo sin aviso conserve la ventana vencida (si el archivo tiene
+  aviso o sólo la recuerda, hasta una consulta buena 5 minutos posterior al
+  vencimiento, por desfase de relojes);
 - si el outbox tiene un intento sin cerrar;
 - dos veces al día, desde las 08:50 y las 22:35 de Bogotá, lo que además
   refresca el archivo;
@@ -103,9 +104,9 @@ Al renovar, comprobar la fecha en la autoridad, instalar el token con el proceso
 existente y actualizar esos tres campos de forma atómica **en server2**. Leer
 allí el token para calcular el hash; nunca imprimirlo ni pasarlo por argumentos,
 mensajería o archivos temporales. No usar una fecha calculada a partir del mtime.
-La fecha inicial se verificó mediante consulta de sólo lectura a
-`publication_grants`: grant 7, tenant 17, política 3, no revocado,
-`2026-12-30T23:10:58Z`. Esto no renueva el grant ni la política.
+El permiso se renovó el 2026-12-27 y vence el 2027-01-26. La hora exacta se
+comprueba en la autoridad (`publication_grants`) y en
+`/etc/eikon/worker-17.grant.json`.
 
 ## Comprobación y reversión
 

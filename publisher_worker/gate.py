@@ -149,14 +149,13 @@ class Gate:
         if last_ok > now + SKEW:
             last_ok = 0
         cached = state.get("windows") or []
-        warning, listed = None, []
+        warning = None
         try:
             raw = schedule_source.read(self.uri, self.credentials, now)
             windows, missed, written = parse(raw, self.tenant, now)
         except schedule_source.ScheduleError as exc:
             warning, windows, missed = exc.reason, cached, state.get("missed") or []
         else:
-            listed = windows
             if now - written > MAX_AGE:
                 warning = "schedule_stale"
             elif written < last_ok - SKEW:
@@ -164,6 +163,9 @@ class Gate:
                 warning = "schedule_not_refreshed"
             if warning:
                 windows = windows + [w for w in cached if w not in windows]
+        # Con un archivo fiable manda lo que enumera; con aviso (p. ej. congelado
+        # porque no se puede escribir) sólo la memoria, que tiene fin.
+        listed = [] if warning else windows
         pending = bool(outbox.active())
         state.update(
             last_run_at=now,
