@@ -176,13 +176,42 @@ gcloud run deploy eikon \
   --cpu 2 \
   --timeout 600s \
   --concurrency 4 \
-  --min-instances 1 \
-  --update-env-vars "EIKON_ENV=production,GCS_BUCKET=eikon-assets-mi-proyecto,EIKON_WEBAPP_COOKIE_SECURE=1,EIKON_WEBAPP_JWT_TTL=2592000" \
+  --cpu-throttling \
+  --min-instances 0 \
+  --update-env-vars "EIKON_ENV=production,GCS_BUCKET=eikon-assets-mi-proyecto,EIKON_WEBAPP_COOKIE_SECURE=1,EIKON_WEBAPP_JWT_TTL=2592000,EIKON_BATCH_JOB=projects/MI-PROYECTO/locations/us-central1/jobs/eikon-batches" \
   --update-secrets "EIKON_WEBAPP_SECRET=eikon-jwt-secret:latest,DATABASE_URL=eikon-database-url:latest"
 ```
 
 Se usan `--update-env-vars` y `--update-secrets` deliberadamente: las variantes
 `--set-*` eliminan primero la configuración existente del servicio.
+
+---
+
+## Job de armado de lotes
+
+El servicio se factura por petición: fuera de una petición no tiene CPU, así que
+los lotes `server` los arma un Cloud Run Job con la misma imagen. Se crea una vez,
+antes del primer despliegue con `--cpu-throttling`:
+
+```bash
+gcloud run jobs deploy eikon-batches \
+  --project MI-PROYECTO --region us-central1 --image "$IMAGE" \
+  --command python --args=-m,webapp.jobs.run_pending \
+  --cpu 2 --memory 2Gi --tasks 1 --parallelism 1 --max-retries 0 --task-timeout 3600s \
+  --set-env-vars "EIKON_ENV=production,GCS_BUCKET=eikon-assets-mi-proyecto,EIKON_BATCH_JOB=projects/MI-PROYECTO/locations/us-central1/jobs/eikon-batches" \
+  --set-secrets "DATABASE_URL=eikon-database-url:latest"
+```
+
+Con Cloud SQL añadir `--set-cloudsql-instances PROYECTO:REGION:INSTANCIA`. La
+identidad de la web necesita permiso para ejecutar el job. Para comprobarlo sin
+armar lotes: `gcloud run jobs execute eikon-batches --args=-m,webapp.jobs.run_pending,--selftest --wait`.
+
+En cada despliegue el job se actualiza con la imagen de la web
+(`gcloud run jobs update eikon-batches --image "$IMAGE"`; `deploy/cloud-run.sh`
+ya lo hace).
+
+Sin `EIKON_BATCH_JOB` la web arma los lotes en segundo plano y necesita
+`--no-cpu-throttling`.
 
 ---
 
@@ -219,7 +248,8 @@ curl http://localhost:8080/health
 | `--cpu 2` | 2 vCPUs | Playwright usa CPU intensivamente durante renders |
 | `--timeout 600s` | 10 min | Un batch de renders puede tardar varios minutos |
 | `--concurrency 4` | 4 requests | Limita la concurrencia para no saturar Chromium |
-| `--min-instances 1` | 1 instancia mínima | Chromium tiene cold start lento (~10s); `min-instances 1` lo evita |
+| `--cpu-throttling` | CPU solo al atender | Se factura por petición; los lotes los arma el job |
+| `--min-instances 0` | Sin instancia fija | Ahorra costo; el primer pedido tras una pausa paga el arranque en frío |
 
 ---
 
@@ -282,7 +312,8 @@ Con esos valores: `bash deploy/cloud-run.sh` (build remoto en Cloud Build + depl
 | Síntoma | Causa probable | Solución |
 |---------|---------------|---------|
 | Container arranca y se detiene inmediatamente | `EIKON_WEBAPP_SECRET` no seteado o muy corto | Verificar el secret en Secret Manager |
-| Error 503 en Cloud Run | Cold start de Chromium > 10s con 0 instancias | Asegurar `--min-instances 1` |
+| Error 503 en Cloud Run | Cold start de Chromium > 10s con 0 instancias | Reintentar; una instancia fija (`--min-instances 1`) lo evita, pero se factura las 24 horas |
+| Crear un lote devuelve 503 «No se pudo arrancar el armado» | La web no puede ejecutar el job o `EIKON_BATCH_JOB` apunta mal | Revisar el nombre y el permiso de ejecución del job en los logs de la web |
 | Renders no aparecen en la galería | `GCS_BUCKET` incorrecto o sin permisos | Dar al SA de Cloud Run el rol `roles/storage.objectAdmin` en el bucket |
 | `DATABASE_URL` connection refused | Postgres no accesible desde Cloud Run | Usar Cloud SQL Auth Proxy o Neon con SSL, verificar allowlist de IPs |
 | `playwright.errors.Error: browser.close()` | Falta de memoria | Aumentar `--memory` a 4Gi |

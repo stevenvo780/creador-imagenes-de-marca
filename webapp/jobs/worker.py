@@ -60,6 +60,7 @@ DEFAULT_JOB_TIMEOUT_SECONDS = BATCH_TIMEOUT_SECONDS
 DEFAULT_RENDER_TIMEOUT_SECONDS = 5 * 60
 DEFAULT_DB_TIMEOUT_SECONDS = 30
 BROWSER_CLOSE_TIMEOUT_SECONDS = 10
+CHROMIUM_ARGS = ["--disable-dev-shm-usage", "--disable-setuid-sandbox"]
 
 
 def get_worker() -> WorkerPool | None:
@@ -858,7 +859,7 @@ class WorkerPool:
                 browser = await asyncio.wait_for(
                     pw.chromium.launch(
                         headless=True,
-                        args=["--disable-dev-shm-usage", "--disable-setuid-sandbox"],
+                        args=CHROMIUM_ARGS,
                     ),
                     timeout=self.render_timeout_seconds,
                 )
