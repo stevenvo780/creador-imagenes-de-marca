@@ -4,6 +4,7 @@ Base de prueba, archivo ``file://``, API en memoria y plataforma falsa. Cualquie
 conexión de red falla, así que no puede tocar Eikón, Google ni una página real.
 """
 
+import asyncio
 import base64
 import dataclasses
 import json
@@ -19,6 +20,7 @@ import publisher_worker.__main__ as entry
 from publisher_worker.client import WorkerClient
 from publisher_worker.gate import ZONE
 from publisher_worker.monitor import notices
+from webapp.publications import schedule_signal
 from webapp.publications.auth import issue_grant, resolve_grant
 from webapp.publications.campaigns import archive_campaign
 from webapp.publications.contracts import Conflict
@@ -72,6 +74,20 @@ class Copy:
         monkeypatch.setattr(socket.socket, "connect", offline)
         monkeypatch.setattr(socket, "getaddrinfo", offline)
 
+        # Storage nunca se escribe desde el bucle de eventos de la API.
+        self.on_loop, replace = [], schedule_signal._FileObject.replace
+
+        def watched(target, *args):
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                self.on_loop.append(False)
+            else:
+                self.on_loop.append(True)
+            return replace(target, *args)
+
+        monkeypatch.setattr(schedule_signal._FileObject, "replace", watched)
+
         self.file = tmp_path / f"tenant-{a['tenant']}.json"
         monkeypatch.setenv(
             "EIKON_PUBLISHER_SCHEDULE_URI", f"file://{tmp_path}/tenant-{{tenant}}.json"
@@ -79,7 +95,7 @@ class Copy:
         worker_token, _ = issue_grant(
             url, a["tenant"], a["owner"], "worker", "server2", 1, self.now + 200000
         )
-        token_file = tmp_path / "token"
+        token_file = self.token_file = tmp_path / "token"
         token_file.write_text(worker_token)
         self.outbox = tmp_path / "server2" / "outbox.sqlite3"
         for name, value in {
@@ -223,6 +239,8 @@ def test_scheduled_publication_travels_the_whole_path(copy):
     assert copy.server2(copy.due + 120) == ({"state": "waiting"}, [])
     assert len(copy.platform.posts) == 1 and copy.alerts() == []
 
+    evening = bogota(copy.day, 22, 35)
+    assert copy.server2(evening)[1] == ["/claims"]
     control = bogota(copy.day + timedelta(days=1), 8, 50)
     assert copy.server2(control - 60) == ({"state": "waiting"}, [])
     assert copy.server2(control)[1] == ["/claims"]
@@ -230,6 +248,34 @@ def test_scheduled_publication_travels_the_whole_path(copy):
     assert copy.server2(control + 60) == ({"state": "waiting"}, [])
     # Ningún aviso nuevo después del archivo ausente inicial.
     assert copy.warning() == {"reason": "schedule_missing", "at": first}
+    assert copy.on_loop and not any(copy.on_loop)
+
+
+def test_renewed_or_invalid_token_is_proven_before_reporting_success(copy, capsys):
+    copy.server2(copy.now)
+    start, good = copy.now, copy.token_file.read_text()
+    assert copy.server2(start + 60) == ({"state": "waiting"}, [])
+
+    copy.token_file.write_text("SYNTHETIC_INVALID")
+    for moment in (start + 120, start + 180):
+        with pytest.raises(SystemExit) as failed:
+            copy.server2(moment)
+        assert failed.value.code == 1
+        line = json.loads(capsys.readouterr().out.splitlines()[-1])
+        assert line["state"] == "failed" and line["http_status"] in (401, 403)
+
+    copy.token_file.write_text(good)
+    # Volver al token bueno no basta: la última consulta falló.
+    assert copy.server2(start + 240)[1] == ["/claims"]
+    assert copy.server2(start + 300) == ({"state": "waiting"}, [])
+
+    renewed, _ = issue_grant(
+        copy.url, copy.a["tenant"], copy.a["owner"], "worker", "renewed", 1, copy.now + 200000
+    )
+    copy.token_file.write_text(renewed)
+    line, calls = copy.server2(start + 360)
+    assert calls == ["/claims"] and line["state"] == "idle"
+    assert copy.server2(start + 420) == ({"state": "waiting"}, [])
 
 
 def test_archived_campaign_reaches_the_claim_but_can_never_publish(copy):

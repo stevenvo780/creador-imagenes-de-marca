@@ -38,16 +38,24 @@ programar, sustituir, cancelar, retener, tomar y reportar. El temporizador de
 server2 sigue corriendo cada minuto, lee ese objeto sin llamar a Eikón y sólo
 llama (`publisher_worker/gate.py`):
 
-- desde un minuto antes de una hora programada hasta que caduca, y una vez después;
+- desde un minuto antes de una hora programada hasta que caduca, y después
+  mientras el archivo conserve la ventana vencida (si sólo la recuerda, hasta una
+  consulta buena 5 minutos posterior al vencimiento, por desfase de relojes);
 - si el outbox tiene un intento sin cerrar;
-- una vez al día desde las 08:50 de Bogotá, lo que además refresca el archivo;
+- dos veces al día, desde las 08:50 y las 22:35 de Bogotá, lo que además
+  refresca el archivo;
+- si cambió el token o la última consulta no terminó bien, hasta que una salga
+  bien;
 - si el archivo falta, no se lee, no es válido, tiene más de 26 h o no se
   reescribió tras la última consulta: 22:40–00:59 y 06:00, 08:50, 08:55, 12:00 y
   18:00 (más las horas que ya conocía), con aviso.
 
-Sin la variable, ambos lados se comportan como antes. Si falla la escritura al
-programar, la API responde `503 schedule_signal_unavailable`; la entrega queda
-guardada y repetir la acción es idempotente.
+Sin la variable, ambos lados se comportan como antes. Al programar, la hora se
+escribe en el archivo antes de confirmar en la base y se refresca después. Si no
+se puede escribir (plazo total de 10 s), no queda nada programado: la API y la
+herramienta MCP responden `503 schedule_signal_unavailable` y **hay que repetir**
+la misma solicitud. Repetir es idempotente. Una escritura sin confirmación deja
+a lo sumo una ventana de más, que sólo causa consultas.
 
 | Lado | Variable | Valor |
 |---|---|---|
@@ -61,17 +69,18 @@ con `roles/storage.objectViewer` sólo en ese cubo. El JSON lleva el mismo dueñ
 modo que el token del worker. server2 no necesita paquetes Python nuevos: usa
 `httpx`, ya instalado, y `/usr/bin/openssl`.
 
-El vigía avisa además si una publicación caduca sin enviarse, si el temporizador
-no está activo y habilitado o lleva más de 10 minutos sin barrer, si el archivo
-no sirve, si un intento lleva más de 2 h sin cerrar (server2 consulta cada minuto
-mientras tanto) y si server2 no responde por SSH: a los 2 minutos cerca de una
+El vigía avisa además si una publicación caduca sin enviarse (o «pudo caducar;
+revisar» cuando el archivo no sirve y venció una hora conocida), si el
+temporizador no está activo y habilitado en dos lecturas seguidas o lleva más de
+10 minutos sin barrer, si el archivo no sirve, si un intento lleva más de 2 h sin
+cerrar (server2 consulta cada minuto mientras tanto) y si server2 no responde por SSH: a los 2 minutos cerca de una
 publicación o entre 22:30 y 00:59, a los 30 en otro momento.
 
 ### Probar que el aviso llega (en Kratos)
 
 ```bash
 cd ~/.local/lib/eikon-publisher-watch
-# Cinco mensajes marcados [PRUEBA SIMULADA]; no toca server2 ni el estado real.
+# Seis mensajes marcados [PRUEBA SIMULADA]; no toca server2 ni el estado real.
 python3 -m publisher_worker.monitor simulate 17 --telegram-env ~/Documentos/red-servidores/.env
 # Camino real de un SSH caído, con estado aparte; termina con monitor_failed.
 echo '{"_ssh":{"since":0}}' > /tmp/eikon-prueba.json
@@ -79,9 +88,9 @@ python3 -m publisher_worker.monitor watch 17 --server no-existe.invalid \
   --state /tmp/eikon-prueba.json --telegram-env ~/Documentos/red-servidores/.env
 ```
 
-Después de una renovación del grant, un barrido manual puede responder `waiting`
-sin probar la credencial nueva. Para forzar la consulta, borrar como root
-`/var/lib/eikon-publisher-17/gate.json` y arrancar el servicio.
+Después de una renovación del grant no hay que borrar estado: al cambiar el token,
+el siguiente barrido consulta aunque no toque, y repite hasta que una consulta
+sale bien. Un barrido manual prueba así la credencial nueva.
 
 ## Renovación del grant
 

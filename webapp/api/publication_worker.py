@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, StrictInt, StrictStr, ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from webapp.api.deps import get_settings, get_storage
 from webapp.api.publications import _body, publication_owner
@@ -104,7 +105,9 @@ async def claim(
 ) -> dict | None:
     await _input(request, EmptyInput)
     _private(response)
-    result = _call(deliveries.claim_due, get_settings(request).db_url, principal, int(time.time()))
+    result = await run_in_threadpool(
+        _call, deliveries.claim_due, get_settings(request).db_url, principal, int(time.time())
+    )
     return dict(result) if result is not None else None
 
 
@@ -149,7 +152,8 @@ async def hold(
 ) -> dict:
     body = await _input(request, HoldInput)
     _private(response)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.hold_claim,
         get_settings(request).db_url,
         principal,
@@ -243,7 +247,8 @@ async def report(
 ) -> dict:
     body = await _input(request, ReportInput)
     _private(response)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.report_attempt,
         get_settings(request).db_url,
         principal,
@@ -370,7 +375,8 @@ async def schedule(
 ) -> dict:
     await _input(request, EmptyInput)
     _private(response)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.schedule_revision,
         get_settings(request).db_url,
         user["tenant_id"],
@@ -385,7 +391,8 @@ async def cancel(
 ) -> dict:
     await _input(request, EmptyInput)
     _private(response)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.cancel_delivery,
         get_settings(request).db_url,
         user["tenant_id"],
