@@ -32,6 +32,14 @@ from eikon_core.constants import MARCAS_DIR, OUTPUT_DIR
 from eikon_core.orchestrator import render_combination
 from eikon_core.playwright_lazy import _get_playwright
 from eikon_core.taxonomy import get_category_for_asset_type
+from webapp.jobs.state import (
+    BATCH_TIMEOUT_SECONDS,
+    RUNNER_KEY,
+    batch_runner,
+    claim_batch,
+    fail_batch,
+    reconcile_batch,
+)
 from webapp.storage import (
     connect,
     create_batch,
@@ -48,7 +56,7 @@ _worker_pool: WorkerPool | None = None
 T = TypeVar("T")
 
 QUEUE_GET_TIMEOUT_SECONDS = 1.0
-DEFAULT_JOB_TIMEOUT_SECONDS = 5 * 60
+DEFAULT_JOB_TIMEOUT_SECONDS = BATCH_TIMEOUT_SECONDS
 DEFAULT_RENDER_TIMEOUT_SECONDS = 5 * 60
 DEFAULT_DB_TIMEOUT_SECONDS = 30
 BROWSER_CLOSE_TIMEOUT_SECONDS = 10
@@ -73,6 +81,7 @@ async def enqueue_batch(
     count: int,
     render_mode: str = "server",
     content: dict[str, str] | None = None,
+    runner: str | None = None,
 ) -> dict[str, Any]:
     """Crea un batch de renderizado combinatorio en la DB y lo encola.
 
@@ -91,6 +100,8 @@ async def enqueue_batch(
         spec: CombinationSpec con brand, ejes a permutar, etc.
         count: Número de combinaciones a generar (sobrescribe spec.count)
         content: Overrides de contenido variable por pieza (título, subtítulo, etc.)
+        runner: marca de quién arma el lote 'server' cuando no es el WorkerPool
+            (ver webapp.jobs.state). Un lote marcado no se encola aquí.
 
     Returns:
         Dict con los datos del batch creado (incluye id, status='pending', etc.)
@@ -110,6 +121,8 @@ async def enqueue_batch(
     # Agregar content overrides si se proporcionan
     if content:
         spec_dict["content"] = dict(content)
+    if runner and not is_client:
+        spec_dict[RUNNER_KEY] = runner
 
     batch = create_batch(
         db_url,
@@ -121,7 +134,7 @@ async def enqueue_batch(
 
     # Solo el camino server-side se encola al WorkerPool. En client-mode el
     # navegador renderiza y sube los PNG; el worker no debe tocarlo.
-    if not is_client:
+    if not is_client and runner is None:
         pool = get_worker()
         if pool is not None:
             batch_id = int(batch["id"])
@@ -254,6 +267,58 @@ async def job_events(batch_id: int) -> AsyncGenerator[str, None]:
     yield f"data: {payload}\n\n"
 
 
+async def stored_job_events(
+    db_url: str | Path | None, tenant_id: int, batch_id: int
+) -> AsyncGenerator[str, None]:
+    """Mismos eventos SSE que ``job_events`` leyendo solo la base (sin WorkerPool)."""
+
+    def _event(kind: str, **data: Any) -> str:
+        return f"data: {json.dumps({'type': kind, **data, 'timestamp': time.time()})}\n\n"
+
+    def _read() -> dict[str, Any] | None:
+        row = get_batch(db_url, tenant_id, batch_id)
+        return None if row is None else reconcile_batch(db_url, row)
+
+    yield _event("started", batch_id=batch_id)
+    while True:
+        batch = await asyncio.to_thread(_read)
+        status = "" if batch is None else str(batch.get("status", ""))
+        if batch is None:
+            yield _event("error", reason="Batch not found", batch_id=batch_id)
+            return
+        if status == "completed":
+            counts = json.loads(str(batch.get("counts_json") or "{}"))
+            yield _event(
+                "progress",
+                rendered=int(counts.get("rendered", 0)),
+                ranked=int(counts.get("ranked", 0)),
+            )
+            variations = await asyncio.to_thread(
+                list_variations, db_url, tenant_id, batch_id=batch_id
+            )
+            yield _event("completed", batch_id=batch_id, variations=[dict(v) for v in variations])
+            return
+        if status in {"failed", "cancelled"}:
+            yield _event("error", reason=f"Batch {status}", batch_id=batch_id)
+            return
+        await asyncio.sleep(1.0)
+
+
+async def render_in_request(
+    pool: WorkerPool, batch_id: int, *, slots: asyncio.Semaphore, timeout_seconds: float
+) -> None:
+    """Arma un lote dentro de la petición que lo pidió (que aún tiene CPU).
+
+    Lanza TimeoutError al pasar el tope; el lote nunca queda sin terminar.
+    """
+    try:
+        async with asyncio.timeout(timeout_seconds), slots:
+            await pool.run_marked_batch(batch_id)
+    finally:
+        fail_batch(pool.db_url, batch_id)
+        await pool.stop()
+
+
 def _spec_from_dict(data: dict[str, Any]) -> CombinationSpec:
     """Reconstruye un CombinationSpec desde un dict serializado."""
     return CombinationSpec(
@@ -339,6 +404,8 @@ class WorkerPool:
         self.queue: asyncio.Queue[int] = asyncio.Queue()
         self.running = False
         self._pending_batches: dict[int, dict[str, Any]] = {}
+        # Lotes marcados (tarea o petición) que este pool tomó.
+        self._claimed: set[int] = set()
         self._active_tasks: set[asyncio.Task[Any]] = set()
         self._job_slots = asyncio.Semaphore(self.max_concurrent)
         self._db_executor: ThreadPoolExecutor | None = None
@@ -497,6 +564,23 @@ class WorkerPool:
             await self._mark_batch_failed(batch_id, self._lookup_tenant_id(batch_id))
             self._pending_batches.pop(batch_id, None)
 
+    async def run_marked_batch(self, batch_id: int) -> None:
+        """Arma un lote marcado; si se corta por lo que sea, queda failed."""
+        try:
+            await self._process_batch_with_timeout(batch_id)
+        finally:
+            self.fail_if_unfinished(batch_id)
+
+    def fail_if_unfinished(self, batch_id: int) -> None:
+        """Cierra como failed un lote tomado por este pool que siga en 'running'."""
+        if batch_id not in self._claimed:
+            return
+        try:
+            fail_batch(self.db_url, batch_id, from_statuses=("running",))
+        except Exception:
+            # Queda para el barrido por antigüedad (webapp.jobs.state).
+            logger.exception("No se pudo cerrar el batch %d", batch_id)
+
     def _lookup_tenant_id(self, batch_id: int) -> int:
         """Resuelve tenant_id de un batch via DB. Fallback -1 si no se encuentra
         (update_batch_status rechazará el update con KeyError, comportamiento seguro)."""
@@ -535,6 +619,11 @@ class WorkerPool:
         tenant_id es OBLIGATORIO: update_batch_status lo requiere para prevenir IDOR.
         """
         with contextlib.suppress(Exception):
+            if batch_id in self._claimed:
+                await self._run_db_operation(
+                    "mark batch failed", lambda: fail_batch(self.db_url, batch_id)
+                )
+                return
             await self._run_db_operation(
                 "mark batch failed",
                 lambda: update_batch_status(
@@ -665,7 +754,13 @@ class WorkerPool:
                 update_batch_status(db_url, batch_id, "failed", tenant_id=tid_for_fail)
             return None
 
-        update_batch_status(db_url, batch_id, "running", tenant_id=tenant_id)
+        if batch_runner(batch_dict.get("spec_json")) is None:
+            update_batch_status(db_url, batch_id, "running", tenant_id=tenant_id)
+        elif claim_batch(db_url, batch_id):
+            self._claimed.add(batch_id)
+        else:
+            logger.info("Batch %d ya no está pendiente; no se arma de nuevo", batch_id)
+            return None
 
         try:
             spec_dict = json.loads(str(batch_dict.get("spec_json", "{}")))
@@ -901,6 +996,9 @@ class WorkerPool:
     ) -> None:
         """Escribe variaciones y status final dentro de una operación síncrona acotada."""
         now = int(time.time())
+        # Un lote marcado solo se guarda si sigue en 'running': si ya se cerró o
+        # otro lo completó, se deshace todo y no se duplican piezas.
+        guard = " AND status = 'running'" if batch_id in self._claimed else ""
         with connect(db_url) as con:
             for category, ranked in ranked_by_category:
                 for vs in ranked:
@@ -940,7 +1038,8 @@ class WorkerPool:
             cursor = con.execute(
                 """UPDATE batches
                    SET status = ?, finished_at = ?, counts_json = ?
-                   WHERE id = ? AND tenant_id = ?""",
+                   WHERE id = ? AND tenant_id = ?"""
+                + guard,
                 (
                     "completed",
                     now,
@@ -953,7 +1052,7 @@ class WorkerPool:
                 ),
             )
             if cursor.rowcount == 0:
-                raise KeyError(f"batch {batch_id} no pertenece al tenant {tenant_id}")
+                raise KeyError(f"batch {batch_id} no está en curso para el tenant {tenant_id}")
 
     async def _is_cancelled_async(self, db_url: str | None | Path, batch_id: int) -> bool:
         """Verifica cancelación sin bloquear el event loop."""
