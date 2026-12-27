@@ -53,7 +53,8 @@ class WorkerClient:
         self.http = http or httpx.Client(
             trust_env=False,
             follow_redirects=False,
-            timeout=httpx.Timeout(30, connect=5),
+            # El arranque en frío de Eikón llega a ~27 s en p99.
+            timeout=httpx.Timeout(60, connect=5),
             transport=httpx.HTTPTransport(retries=0),
         )
         self.headers = {"Authorization": "Bearer " + token}

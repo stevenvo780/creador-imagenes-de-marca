@@ -11,6 +11,7 @@ from .adapters.instagram import InstagramAdapter
 from .adapters.tiktok import TikTokAdapter
 from .adapters.x import XAdapter
 from .client import WorkerClient, run_once
+from .gate import Gate
 from .outbox import Outbox
 
 
@@ -25,6 +26,15 @@ def main():
         graph = os.environ["EIKON_PUBLISHER_GRAPH_VERSION"]
         client = WorkerClient(os.environ["EIKON_PUBLISHER_ORIGIN"], token, tenant_id=tenant)
         box = Outbox(os.environ["EIKON_PUBLISHER_OUTBOX"], tenant_id=tenant)
+        gate = Gate.from_environment(tenant, os.environ["EIKON_PUBLISHER_OUTBOX"], token)
+        warning = None
+        if gate:
+            started = int(time.time())
+            decision = gate.decide(box, started)
+            warning = {"schedule_warning": decision.warning} if decision.warning else {}
+            if not decision.call:
+                print(json.dumps({"state": "waiting"} | warning))
+                return
         transport = HTTPTransport()
         adapters = {
             "facebook": FacebookAdapter(transport, graph_version=graph),
@@ -33,8 +43,11 @@ def main():
             "tiktok": TikTokAdapter(transport),
         }
         result = run_once(client, box, adapters, lambda: int(time.time()))
+        if gate and result["state"] not in {"failed", "busy"}:
+            gate.succeeded(started)
         # Sin URLs, tokens, cuerpos ni respuestas del proveedor en stdout.
         summary = {"state": result["state"], "processed": len(result["results"])}
+        summary |= warning or {}
         if result["state"] == "failed":
             summary["reason"] = result["reason"]
             summary["http_status"] = result.get("http_status")

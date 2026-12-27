@@ -427,12 +427,19 @@ def archive_campaign_endpoint(
 
 
 async def _freeze(request: Request, campaign_id: int, tenant: int, *, actor: int | dict) -> dict:
+    from starlette.concurrency import run_in_threadpool
+
     from webapp.publications.campaigns import freeze_revision
 
     try:
         payload = RevisionInput.model_validate(await _body(request))
-        return freeze_revision(
-            get_settings(request).db_url, tenant, campaign_id, **payload.model_dump(), actor=actor
+        return await run_in_threadpool(
+            freeze_revision,
+            get_settings(request).db_url,
+            tenant,
+            campaign_id,
+            **payload.model_dump(),
+            actor=actor,
         )
     except ValidationError as exc:
         raise HTTPException(422, detail="invalid_revision") from exc

@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, StrictInt, StrictStr, ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from webapp.api.deps import get_settings, get_storage
 from webapp.api.publications import _body, publication_owner
@@ -104,7 +105,9 @@ async def claim(
 ) -> dict | None:
     await _input(request, EmptyInput)
     _private(response)
-    result = _call(deliveries.claim_due, get_settings(request).db_url, principal, int(time.time()))
+    result = await run_in_threadpool(
+        _call, deliveries.claim_due, get_settings(request).db_url, principal, int(time.time())
+    )
     return dict(result) if result is not None else None
 
 
@@ -130,7 +133,8 @@ async def start(
 ) -> dict:
     body = await _input(request, StartInput)
     _private(response)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.start_attempt,
         get_settings(request).db_url,
         principal,
@@ -149,7 +153,8 @@ async def hold(
 ) -> dict:
     body = await _input(request, HoldInput)
     _private(response)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.hold_claim,
         get_settings(request).db_url,
         principal,
@@ -204,7 +209,8 @@ async def credential(
     if request.url.scheme != "https":
         raise HTTPException(403, detail="https_required")
     key = _call(service_key, get_settings(request).publication_vault_key)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.claim_credential,
         get_settings(request).db_url,
         principal,
@@ -224,7 +230,8 @@ async def reconciliation_credential(
     await _input(request, EmptyInput)
     _private(response)
     key = _call(service_key, get_settings(request).publication_vault_key)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.reconciliation_credential,
         get_settings(request).db_url,
         principal,
@@ -243,7 +250,8 @@ async def report(
 ) -> dict:
     body = await _input(request, ReportInput)
     _private(response)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.report_attempt,
         get_settings(request).db_url,
         principal,
@@ -301,7 +309,8 @@ async def issue_ticket(
     origin = _call(_media_origin)
     if request.url.scheme != "https":
         raise HTTPException(403, detail="https_required")
-    ticket = _call(
+    ticket = await run_in_threadpool(
+        _call,
         media_delivery.issue_media_ticket,
         get_settings(request).db_url,
         principal,
@@ -370,7 +379,8 @@ async def schedule(
 ) -> dict:
     await _input(request, EmptyInput)
     _private(response)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.schedule_revision,
         get_settings(request).db_url,
         user["tenant_id"],
@@ -385,7 +395,8 @@ async def cancel(
 ) -> dict:
     await _input(request, EmptyInput)
     _private(response)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.cancel_delivery,
         get_settings(request).db_url,
         user["tenant_id"],
@@ -401,7 +412,8 @@ async def reconcile(
 ) -> dict:
     body = await _input(request, ReconcileInput)
     _private(response)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.reconcile_attempt,
         get_settings(request).db_url,
         user["tenant_id"],
@@ -420,7 +432,8 @@ async def withdrawal(
 ) -> dict:
     body = await _input(request, ReconcileInput)
     _private(response)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.reconcile_attempt,
         get_settings(request).db_url,
         user["tenant_id"],

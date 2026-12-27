@@ -33,6 +33,7 @@ from .policies import (
     require_active_policy,
     require_owner,
 )
+from .schedule_signal import publish as publish_schedule
 
 MAX_CAMPAIGN_REVISIONS = 100
 
@@ -399,7 +400,17 @@ def freeze_revision(
         rid = db.get_last_insert_id(db_url, con, "publication_revisions")
         if supersedes_revision_id is not None:
             _supersede(con, tenant_id, supersedes_revision_id, rid, supersedes_contract_hash)
-        return _revision(con, tenant_id, rid)
+        result = _revision(con, tenant_id, rid)
+    _publish_supersession(db_url, tenant_id, supersedes_revision_id)
+    return result
+
+
+def _publish_supersession(
+    db_url: str | Path | None, tenant_id: int, superseded: int | None
+) -> None:
+    """Sin exigirlo: sustituir no es repetible y la hora vieja sólo provoca consultas."""
+    if superseded is not None:
+        publish_schedule(db_url, tenant_id, int(time.time()))
 
 
 def revision_superseded(con: db.DualConnection, tenant: int, rid: int) -> bool:

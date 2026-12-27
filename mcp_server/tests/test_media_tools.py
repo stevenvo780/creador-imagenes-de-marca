@@ -82,6 +82,18 @@ def test_error_causes_are_safe(tmp_path, status, code):
     )
 
 
+@pytest.mark.parametrize(
+    "detail,code",
+    [("schedule_signal_unavailable", "schedule_signal_unavailable"), ("other", "backend_error")],
+)
+def test_unavailable_schedule_asks_to_repeat(tmp_path, detail, code):
+    path = tmp_path / "image.png"
+    path.write_bytes(image_bytes())
+    result = run_import(path, lambda request: httpx.Response(503, json={"detail": detail}))
+    assert (result["error_code"], result["http_status"]) == (code, 503)
+    assert ("repite la misma solicitud" in result["error"]) is (code != "backend_error")
+
+
 def test_authenticated_upload_never_follows_redirect(tmp_path):
     path = tmp_path / "image.png"
     path.write_bytes(image_bytes())
