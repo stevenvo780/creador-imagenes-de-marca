@@ -1,5 +1,6 @@
 """Archivo de horas que escribe Eikón: cada cambio, fallos y escrituras cruzadas."""
 
+import asyncio
 import json
 import threading
 from types import SimpleNamespace
@@ -8,7 +9,11 @@ import pytest
 from fastapi.testclient import TestClient
 from google.api_core.exceptions import PreconditionFailed
 
-from webapp.publications import deliveries, schedule_signal
+from webapp.api import publication_reviewer as publication_reviewer_api
+from webapp.api import publication_worker as publication_worker_api
+from webapp.api.publications import publication_owner
+from webapp.publications import deliveries, media_delivery, schedule_signal
+from webapp.publications.auth import publication_reviewer, publication_worker
 from webapp.publications.campaigns import archive_campaign
 from webapp.publications.schedule_signal import ScheduleSignalUnavailable
 from webapp.tests import test_publication_decisions as decisions
@@ -299,3 +304,58 @@ def test_slow_writer_cannot_overwrite_newer_hours(delivery_case, monkeypatch):
     )
     schedule_signal.publish(c["url"], c["a"]["tenant"], c["now"], required=True)
     assert json.loads(bucket.body)["windows"] == [] and bucket.generation == 2
+
+
+def test_routes_that_wait_for_the_lock_leave_the_event_loop(delivery_case, monkeypatch):
+    """Quien programa retiene el lock mientras escribe: nadie debe esperarlo en el bucle."""
+    c, app, on_loop = delivery_case, delivery_case["app"], {}
+
+    def fake(name, result):
+        def call(*_args, **_kwargs):
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                on_loop[name] = False
+            else:
+                on_loop[name] = True
+            return dict(result)
+
+        return call
+
+    monkeypatch.setenv("EIKON_PUBLICATION_MEDIA_DELIVERY_ENABLED", "1")
+    monkeypatch.setenv("EIKON_PUBLICATION_MEDIA_ORIGIN", "https://media.invalid")
+    monkeypatch.setattr(publication_worker_api, "service_key", lambda _: b"synthetic")
+    for module, name, result in [
+        (deliveries, "start_attempt", {}),
+        (deliveries, "claim_credential", {}),
+        (deliveries, "reconciliation_credential", {}),
+        (deliveries, "reconcile_attempt", {}),
+        (media_delivery, "issue_media_ticket", {"ticket": "synthetic"}),
+        (publication_reviewer_api, "submit_evaluation", {"decision": {"outcome": "reject"}}),
+    ]:
+        monkeypatch.setattr(module, name, fake(name, result))
+    who = {"tenant_id": c["a"]["tenant"], "user_id": c["a"]["owner"]}
+    for dependency in (publication_worker, publication_owner, publication_reviewer):
+        monkeypatch.setitem(app.dependency_overrides, dependency, lambda: who)
+    client = TestClient(app, base_url="https://testserver")
+    report = {"event_key": "e", "result": {}, "confirmation": {}}
+    evaluation = {
+        "expected_contract_hash": "h",
+        "policy_version": 1,
+        "material_hashes": {},
+        "model_receipt": {},
+        "response": {},
+    }
+    for path, body in [
+        ("worker/claims/x/start", {"contract_hash": "h"}),
+        ("worker/claims/x/credential", {}),
+        ("worker/attempts/x/reconciliation-credential", {}),
+        ("worker/attempts/x/media-ticket", {}),
+        ("calendar/attempts/x/reconcile", report),
+        ("calendar/attempts/x/withdrawal", report),
+        ("reviewer/candidates/1/evaluations", evaluation),
+    ]:
+        on_loop.clear()
+        response = client.post(f"/api/v1/publications/{path}", json=body)
+        assert response.status_code < 300, (path, response.text)
+        assert list(on_loop.values()) == [False], path

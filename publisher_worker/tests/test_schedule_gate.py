@@ -146,6 +146,24 @@ def test_expired_window_still_listed_keeps_calling_despite_clock_skew(server):
         assert server.gate.decide(server.box, now).reason == "after_window"
 
 
+def test_frozen_file_does_not_call_every_minute(server):
+    """Storage deja leer pero no escribir: el archivo se queda como estaba."""
+    due = at(14, 30)
+    write(server.file, at(14), [(due, due + 3600)])
+    ran(server, at(14))
+    calls = []
+    for now in range(at(14, 1), at(14, 1) + 46 * 3600, 60):
+        decision = server.gate.decide(server.box, now)
+        if decision.call:
+            calls.append((now, decision.reason))
+            ran(server, now)
+    late = {reason for now, reason in calls if now > due + 3600 + 360}
+    assert late <= {"fallback", "daily_control"}
+    assert not [now for now, _ in calls if at(19) <= now < at(22, 35)]
+    # La ventana, el horario de respaldo de dos noches y poco más.
+    assert len(calls) < 380
+
+
 def test_remembered_window_is_retried_within_the_clock_margin(server):
     due = at(14, 30)
     write(server.file, at(14), [(due, due + 3600)])

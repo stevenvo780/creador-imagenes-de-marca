@@ -133,7 +133,8 @@ async def start(
 ) -> dict:
     body = await _input(request, StartInput)
     _private(response)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.start_attempt,
         get_settings(request).db_url,
         principal,
@@ -208,7 +209,8 @@ async def credential(
     if request.url.scheme != "https":
         raise HTTPException(403, detail="https_required")
     key = _call(service_key, get_settings(request).publication_vault_key)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.claim_credential,
         get_settings(request).db_url,
         principal,
@@ -228,7 +230,8 @@ async def reconciliation_credential(
     await _input(request, EmptyInput)
     _private(response)
     key = _call(service_key, get_settings(request).publication_vault_key)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.reconciliation_credential,
         get_settings(request).db_url,
         principal,
@@ -306,7 +309,8 @@ async def issue_ticket(
     origin = _call(_media_origin)
     if request.url.scheme != "https":
         raise HTTPException(403, detail="https_required")
-    ticket = _call(
+    ticket = await run_in_threadpool(
+        _call,
         media_delivery.issue_media_ticket,
         get_settings(request).db_url,
         principal,
@@ -408,7 +412,8 @@ async def reconcile(
 ) -> dict:
     body = await _input(request, ReconcileInput)
     _private(response)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.reconcile_attempt,
         get_settings(request).db_url,
         user["tenant_id"],
@@ -427,7 +432,8 @@ async def withdrawal(
 ) -> dict:
     body = await _input(request, ReconcileInput)
     _private(response)
-    return _call(
+    return await run_in_threadpool(
+        _call,
         deliveries.reconcile_attempt,
         get_settings(request).db_url,
         user["tenant_id"],
