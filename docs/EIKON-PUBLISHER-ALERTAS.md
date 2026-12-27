@@ -30,6 +30,59 @@ de negocio conservan su comportamiento; no se concede ninguna autorización nuev
   La caída de Kratos o del propio monitor impide Telegram; revisar su timer/journal
   en las comprobaciones de salud de la flota. No se añade un servicio de pago.
 
+## Archivo de horas: consultar sólo cuando toca
+
+Con `EIKON_PUBLISHER_SCHEDULE_URI`, Eikón escribe
+`{"version", "tenant", "written_at", "windows", "missed"}` (sólo horas) al
+programar, sustituir, cancelar, retener, tomar y reportar. El temporizador de
+server2 sigue corriendo cada minuto, lee ese objeto sin llamar a Eikón y sólo
+llama (`publisher_worker/gate.py`):
+
+- desde un minuto antes de una hora programada hasta que caduca, y una vez después;
+- si el outbox tiene un intento sin cerrar;
+- una vez al día desde las 08:50 de Bogotá, lo que además refresca el archivo;
+- si el archivo falta, no se lee, no es válido, tiene más de 26 h o no se
+  reescribió tras la última consulta: 22:40–00:59 y 06:00, 08:50, 08:55, 12:00 y
+  18:00 (más las horas que ya conocía), con aviso.
+
+Sin la variable, ambos lados se comportan como antes. Si falla la escritura al
+programar, la API responde `503 schedule_signal_unavailable`; la entrega queda
+guardada y repetir la acción es idempotente.
+
+| Lado | Variable | Valor |
+|---|---|---|
+| Cloud Run | `EIKON_PUBLISHER_SCHEDULE_URI` | `gs://CUBO/tenant-{tenant}.json` (con `{tenant}` literal) |
+| server2, `publisher-17.env` | `EIKON_PUBLISHER_SCHEDULE_URI` | `gs://CUBO/tenant-17.json` |
+| server2, `publisher-17.env` | `EIKON_PUBLISHER_SCHEDULE_CREDENTIALS` | ruta del JSON de la cuenta lectora |
+
+El cubo es propio y privado. La identidad de Cloud Run necesita
+`roles/storage.objectUser` en él; la de server2, una cuenta de servicio aparte
+con `roles/storage.objectViewer` sólo en ese cubo. El JSON lleva el mismo dueño y
+modo que el token del worker. server2 no necesita paquetes Python nuevos: usa
+`httpx`, ya instalado, y `/usr/bin/openssl`.
+
+El vigía avisa además si una publicación caduca sin enviarse, si el temporizador
+no está activo y habilitado o lleva más de 10 minutos sin barrer, si el archivo
+no sirve, si un intento lleva más de 2 h sin cerrar (server2 consulta cada minuto
+mientras tanto) y si server2 no responde por SSH: a los 2 minutos cerca de una
+publicación o entre 22:30 y 00:59, a los 30 en otro momento.
+
+### Probar que el aviso llega (en Kratos)
+
+```bash
+cd ~/.local/lib/eikon-publisher-watch
+# Cinco mensajes marcados [PRUEBA SIMULADA]; no toca server2 ni el estado real.
+python3 -m publisher_worker.monitor simulate 17 --telegram-env ~/Documentos/red-servidores/.env
+# Camino real de un SSH caído, con estado aparte; termina con monitor_failed.
+echo '{"_ssh":{"since":0}}' > /tmp/eikon-prueba.json
+python3 -m publisher_worker.monitor watch 17 --server no-existe.invalid \
+  --state /tmp/eikon-prueba.json --telegram-env ~/Documentos/red-servidores/.env
+```
+
+Después de una renovación del grant, un barrido manual puede responder `waiting`
+sin probar la credencial nueva. Para forzar la consulta, borrar como root
+`/var/lib/eikon-publisher-17/gate.json` y arrancar el servicio.
+
 ## Renovación del grant
 
 La credencial es opaca: su fecha no está codificada en el token. El snapshot lee
