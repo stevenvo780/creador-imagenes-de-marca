@@ -145,14 +145,14 @@ gcloud run deploy "$SERVICE" \
   --cpu-boost \
   --timeout 600s \
   --concurrency 4 \
-  --min-instances 1 \
+  --min-instances 0 \
   --update-env-vars "$ENV_VARS" \
   "${SECRET_FLAGS[@]}"
 
-# NOTA COSTO: --no-cpu-throttling + --min-instances 1 mantienen el worker de
-# background con CPU (necesario para renderizar) y el servicio caliente (sin
-# cold-start 503), PERO facturan CPU continuamente. Tras una demo/seed, para
-# bajar costo: `gcloud run services update eikon --cpu-throttling --min-instances 0`.
+# NOTA COSTO: mínimo 0 instancias para que el servicio se apague entre peticiones.
+# Con --no-cpu-throttling se factura mientras la instancia vive. Un lote armado en
+# el servidor que se corte por apagado queda en «running»: no lanzar lotes por el
+# conector MCP hasta arreglarlo.
 
 # ── Resultado ─────────────────────────────────────────────────────────────────
 echo ""

@@ -176,7 +176,7 @@ gcloud run deploy eikon \
   --cpu 2 \
   --timeout 600s \
   --concurrency 4 \
-  --min-instances 1 \
+  --min-instances 0 \
   --update-env-vars "EIKON_ENV=production,GCS_BUCKET=eikon-assets-mi-proyecto,EIKON_WEBAPP_COOKIE_SECURE=1,EIKON_WEBAPP_JWT_TTL=2592000" \
   --update-secrets "EIKON_WEBAPP_SECRET=eikon-jwt-secret:latest,DATABASE_URL=eikon-database-url:latest"
 ```
@@ -219,7 +219,7 @@ curl http://localhost:8080/health
 | `--cpu 2` | 2 vCPUs | Playwright usa CPU intensivamente durante renders |
 | `--timeout 600s` | 10 min | Un batch de renders puede tardar varios minutos |
 | `--concurrency 4` | 4 requests | Limita la concurrencia para no saturar Chromium |
-| `--min-instances 1` | 1 instancia mínima | Chromium tiene cold start lento (~10s); `min-instances 1` lo evita |
+| `--min-instances 0` | Sin instancia fija | Ahorra costo; el primer pedido tras una pausa paga el arranque en frío |
 
 ---
 
@@ -282,7 +282,7 @@ Con esos valores: `bash deploy/cloud-run.sh` (build remoto en Cloud Build + depl
 | Síntoma | Causa probable | Solución |
 |---------|---------------|---------|
 | Container arranca y se detiene inmediatamente | `EIKON_WEBAPP_SECRET` no seteado o muy corto | Verificar el secret en Secret Manager |
-| Error 503 en Cloud Run | Cold start de Chromium > 10s con 0 instancias | Asegurar `--min-instances 1` |
+| Error 503 en Cloud Run | Cold start de Chromium > 10s con 0 instancias | Reintentar; una instancia fija (`--min-instances 1`) lo evita, pero se factura las 24 horas |
 | Renders no aparecen en la galería | `GCS_BUCKET` incorrecto o sin permisos | Dar al SA de Cloud Run el rol `roles/storage.objectAdmin` en el bucket |
 | `DATABASE_URL` connection refused | Postgres no accesible desde Cloud Run | Usar Cloud SQL Auth Proxy o Neon con SSL, verificar allowlist de IPs |
 | `playwright.errors.Error: browser.close()` | Falta de memoria | Aumentar `--memory` a 4Gi |
