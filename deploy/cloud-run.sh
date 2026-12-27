@@ -5,6 +5,7 @@
 #   export PROJECT=mi-proyecto-gcp
 #   export REGION=us-central1          # opcional, default: us-central1
 #   export SERVICE=eikon               # opcional, default: eikon
+#   export BATCH_JOB=eikon-batches     # opcional, job que arma los lotes
 #   export IMAGE=...                   # opcional, se auto-genera si no se pasa
 #
 #   # Opción A — Secrets en Secret Manager (recomendado para prod):
@@ -33,6 +34,9 @@ PROJECT="${PROJECT:-}"
 REGION="${REGION:-us-central1}"
 SERVICE="${SERVICE:-eikon}"
 IMAGE="${IMAGE:-}"
+# Cloud Run Job que arma los lotes «server». Tiene que existir antes de correr
+# este script (ver docs/DEPLOY.md, «Job de armado de lotes»).
+BATCH_JOB="${BATCH_JOB:-eikon-batches}"
 
 # Estrategia de secretos: "secretmanager" (prod) o "envvar" (pruebas rápidas)
 SECRET_STRATEGY="${SECRET_STRATEGY:-secretmanager}"
@@ -95,10 +99,18 @@ gcloud builds submit \
 echo ""
 echo "[2/2] Desplegando en Cloud Run..."
 
+# El job va con la misma imagen que la web. Si no existe, se detiene aquí: sin
+# job, una web con cpu-throttling no podría armar lotes.
+gcloud run jobs update "$BATCH_JOB" \
+  --project "$PROJECT" \
+  --region "$REGION" \
+  --image "$IMAGE"
+
 # ── Paso 2: Armar flags de env vars y secrets ─────────────────────────────────
 
 # Env vars no sensibles (actualización incremental con --update-env-vars)
 ENV_VARS="EIKON_ENV=production,EIKON_WEBAPP_COOKIE_SECURE=${EIKON_WEBAPP_COOKIE_SECURE},EIKON_WEBAPP_JWT_TTL=${EIKON_WEBAPP_JWT_TTL}"
+ENV_VARS="${ENV_VARS},EIKON_BATCH_JOB=projects/${PROJECT}/locations/${REGION}/jobs/${BATCH_JOB}"
 if [[ -n "$GCS_BUCKET" ]]; then
   ENV_VARS="${ENV_VARS},GCS_BUCKET=${GCS_BUCKET}"
 fi
@@ -141,18 +153,16 @@ gcloud run deploy "$SERVICE" \
   --allow-unauthenticated \
   --memory 2Gi \
   --cpu 2 \
-  --no-cpu-throttling \
+  --cpu-throttling \
   --cpu-boost \
   --timeout 600s \
   --concurrency 4 \
-  --min-instances 1 \
+  --min-instances 0 \
   --update-env-vars "$ENV_VARS" \
   "${SECRET_FLAGS[@]}"
 
-# NOTA COSTO: --no-cpu-throttling + --min-instances 1 mantienen el worker de
-# background con CPU (necesario para renderizar) y el servicio caliente (sin
-# cold-start 503), PERO facturan CPU continuamente. Tras una demo/seed, para
-# bajar costo: `gcloud run services update eikon --cpu-throttling --min-instances 0`.
+# NOTA COSTO: se factura por petición (CPU solo mientras se atiende) y sin
+# instancia fija. Por eso la web no arma lotes: lo hace el job $BATCH_JOB.
 
 # ── Resultado ─────────────────────────────────────────────────────────────────
 echo ""
@@ -165,3 +175,27 @@ SERVICE_URL=$(
 )
 echo "  URL: ${SERVICE_URL}"
 echo "  Health: ${SERVICE_URL}/health"
+
+# Si el tráfico está fijado a una revisión por nombre, la nueva no recibe nada y
+# el servicio sigue como antes: eso es un despliegue a medias, no un éxito.
+NEW_REVISION=$(
+  gcloud run services describe "$SERVICE" \
+    --project "$PROJECT" \
+    --region "$REGION" \
+    --format="value(status.latestCreatedRevisionName)"
+)
+NEW_PERCENT=$(
+  gcloud run services describe "$SERVICE" \
+    --project "$PROJECT" \
+    --region "$REGION" \
+    --flatten="status.traffic" \
+    --format="value(status.traffic.revisionName,status.traffic.percent)" \
+    | awk -v revision="$NEW_REVISION" '$1 == revision { total += $2 } END { print total + 0 }'
+)
+if [[ "$NEW_PERCENT" != "100" ]]; then
+  echo "ERROR: la revisión $NEW_REVISION recibe el ${NEW_PERCENT}% del tráfico." >&2
+  echo "Tras probarla, muévelo con: gcloud run services update-traffic $SERVICE" \
+    "--project $PROJECT --region $REGION --to-revisions=$NEW_REVISION=100" >&2
+  exit 1
+fi
+echo "  Tráfico: 100% en $NEW_REVISION"

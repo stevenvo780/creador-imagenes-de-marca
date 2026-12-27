@@ -9,6 +9,8 @@
 #   EIKON_ENV            — "production" activa validaciones de seguridad
 #   DATABASE_URL         — Postgres DSN (si vacío usa SQLite en data/webapp/)
 #   GCS_BUCKET           — nombre del bucket GCS (si vacío usa almacenamiento local)
+#   EIKON_BATCH_JOB      — projects/P/locations/R/jobs/NOMBRE: los lotes 'server' los arma
+#                          ese Cloud Run Job (python -m webapp.jobs.run_pending) y no la web
 #   PORT                 — puerto de escucha uvicorn (Cloud Run inyecta 8080)
 # =============================================================================
 
