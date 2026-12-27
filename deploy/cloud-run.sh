@@ -174,10 +174,28 @@ SERVICE_URL=$(
     --format="value(status.url)"
 )
 echo "  URL: ${SERVICE_URL}"
-# Si el tráfico está fijado a una revisión por nombre, la nueva no recibe nada
-# hasta moverlo con `gcloud run services update-traffic`.
-gcloud run services describe "$SERVICE" \
-  --project "$PROJECT" \
-  --region "$REGION" \
-  --format="yaml(status.traffic)"
 echo "  Health: ${SERVICE_URL}/health"
+
+# Si el tráfico está fijado a una revisión por nombre, la nueva no recibe nada y
+# el servicio sigue como antes: eso es un despliegue a medias, no un éxito.
+NEW_REVISION=$(
+  gcloud run services describe "$SERVICE" \
+    --project "$PROJECT" \
+    --region "$REGION" \
+    --format="value(status.latestCreatedRevisionName)"
+)
+NEW_PERCENT=$(
+  gcloud run services describe "$SERVICE" \
+    --project "$PROJECT" \
+    --region "$REGION" \
+    --flatten="status.traffic" \
+    --format="value(status.traffic.revisionName,status.traffic.percent)" \
+    | awk -v revision="$NEW_REVISION" '$1 == revision { total += $2 } END { print total + 0 }'
+)
+if [[ "$NEW_PERCENT" != "100" ]]; then
+  echo "ERROR: la revisión $NEW_REVISION recibe el ${NEW_PERCENT}% del tráfico." >&2
+  echo "Tras probarla, muévelo con: gcloud run services update-traffic $SERVICE" \
+    "--project $PROJECT --region $REGION --to-revisions=$NEW_REVISION=100" >&2
+  exit 1
+fi
+echo "  Tráfico: 100% en $NEW_REVISION"
