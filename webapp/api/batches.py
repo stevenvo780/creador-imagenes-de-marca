@@ -1,8 +1,9 @@
 """Router de batches: encola renders combinatorios, status, SSE y variaciones.
 
-El batch se encola vía webapp.jobs.enqueue_batch; el WorkerPool (arrancado en
-el lifespan de la app) lo procesa: planifica, renderiza con Playwright, rankea y
-persiste variaciones. Todo scoped por tenant.
+El batch se crea vía webapp.jobs.enqueue_batch y lo procesa el WorkerPool
+(arrancado en el lifespan de la app) o, con EIKON_BATCH_JOB, un Cloud Run Job:
+planifica, renderiza con Playwright, rankea y persiste variaciones. Todo scoped
+por tenant.
 """
 
 from __future__ import annotations
@@ -20,7 +21,9 @@ from eikon_core.combinatorial import (
     split_spec_by_asset_type,
 )
 from eikon_core.constants import ROOT
-from webapp.jobs import enqueue_batch, get_worker, job_events
+from webapp.jobs import enqueue_batch, get_worker, job_events, stored_job_events
+from webapp.jobs.state import RUNNER_JOB, fail_batch, reconcile_batch
+from webapp.jobs.trigger import JobTriggerError, trigger_job
 from webapp.storage import get_batch, get_brand, list_variations
 
 from .deps import current_user, get_axes_config, get_settings
@@ -129,6 +132,7 @@ async def create_batch_endpoint(
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
+    use_job = bool(settings.batch_job) and payload.render_mode == "server"
     batch = await enqueue_batch(
         db,
         tenant_id,
@@ -137,7 +141,20 @@ async def create_batch_endpoint(
         payload.count,
         render_mode=payload.render_mode,
         content=payload.content,
+        runner=RUNNER_JOB if use_job else None,
     )
+    if use_job:
+        try:
+            await trigger_job(str(settings.batch_job))
+        except JobTriggerError as e:
+            # Si otra ejecución ya lo tomó, el lote sigue su curso.
+            if fail_batch(db, int(batch["id"]), from_statuses=("pending",)):
+                raise HTTPException(
+                    status_code=503,
+                    detail="No se pudo arrancar el armado del lote, que quedó como fallido. "
+                    "Vuelve a pedirlo en unos minutos.",
+                ) from e
+            batch = get_batch(db, tenant_id, int(batch["id"])) or batch
 
     # El worker rastrea el progreso de cada batch en _pending_batches; el poll_loop
     # lo siembra al descubrir batches 'pending'. Como enqueue_batch ya encoló el
@@ -165,7 +182,7 @@ def get_batch_endpoint(
     row = get_batch(settings.db_url, user["tenant_id"], batch_id)
     if row is None:
         raise HTTPException(status_code=404, detail="lote no encontrado")
-    return batch_to_dict(row)
+    return batch_to_dict(reconcile_batch(settings.db_url, row))
 
 
 @router.get("/{batch_id}/variations")
@@ -202,8 +219,13 @@ async def batch_events_endpoint(
     # Scoping: solo el dueño del batch puede suscribirse a sus eventos.
     if get_batch(settings.db_url, user["tenant_id"], batch_id) is None:
         raise HTTPException(status_code=404, detail="lote no encontrado")
+    events = (
+        stored_job_events(settings.db_url, user["tenant_id"], batch_id)
+        if settings.batch_job
+        else job_events(batch_id)
+    )
     return StreamingResponse(
-        job_events(batch_id),
+        events,
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

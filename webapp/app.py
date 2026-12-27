@@ -2,7 +2,8 @@
 
 create_app() arma la app: auth + health inline, routers de la API v1 (brands,
 wizard, batches, gallery, downloads), y un WorkerPool in-process arrancado en el
-lifespan para procesar batches combinatorios. El SPA (frontend/dist) se sirve
+lifespan para procesar batches combinatorios; con EIKON_BATCH_JOB no se arranca y
+los arma un Cloud Run Job (webapp.jobs.run_pending). El SPA (frontend/dist) se sirve
 same-origin como fallback estático.
 """
 
@@ -54,7 +55,14 @@ from webapp.api.publication_worker import (
 )
 from webapp.api.publications import router as publications_router
 from webapp.config import Settings, get_settings
-from webapp.jobs import WorkerPool, enqueue_batch, get_worker, set_worker
+from webapp.jobs import (
+    WorkerPool,
+    enqueue_batch,
+    get_worker,
+    render_in_request,
+    set_worker,
+)
+from webapp.jobs.state import RUNNER_REQUEST
 from webapp.security import create_jwt
 from webapp.services.eikon_runner import validate_slug
 from webapp.storage import (
@@ -69,6 +77,8 @@ from webapp.storage_backend import get_storage
 
 WEBAPP_DIR = Path(__file__).resolve().parent
 REPO_ROOT = WEBAPP_DIR.parent
+# Tope de una pieza pedida en /api/v1/generate.
+GENERATE_TIMEOUT_SECONDS = 60.0
 
 
 class RegisterRequest(BaseModel):
@@ -126,6 +136,10 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if settings.batch_job:
+            # Los lotes los arma el job: la web no deja nada en segundo plano.
+            yield
+            return
         # Arranca el pool de workers que procesa batches 'pending' (poll loop).
         worker = WorkerPool(
             settings.db_url,
@@ -163,6 +177,8 @@ def create_app(
     app.state.axes_config = axes_config
     app.state.axes_config_path = axes_config_path
     app.state.worker = None
+    # Armados simultáneos dentro de peticiones (solo con EIKON_BATCH_JOB).
+    render_slots = asyncio.Semaphore(max(1, settings.max_concurrent_jobs))
 
     # OJO con el orden: Starlette resuelve mounts por prefijo en orden de registro.
     # El más específico (/static/fonts, /static/css) debe ir ANTES que /static, si no /static
@@ -345,8 +361,9 @@ def create_app(
         request: Request,
         user: dict[str, Any] = Depends(current_user),
     ) -> Response:
-        """Genera un asset PNG síncronamente usando el WorkerPool server-side."""
-        if get_worker() is None:
+        """Genera un asset PNG síncronamente con Chromium en el servidor."""
+        in_request = bool(settings.batch_job)
+        if not in_request and get_worker() is None:
             raise HTTPException(status_code=503, detail="worker not active")
 
         db = settings.db_url
@@ -381,10 +398,28 @@ def create_app(
             count=1,
             render_mode="server",
             content=dict(payload.content),
+            runner=RUNNER_REQUEST if in_request else None,
         )
         batch_id = int(batch["id"])
 
-        deadline = asyncio.get_running_loop().time() + 60.0
+        if in_request:
+            pool = WorkerPool(
+                db,
+                max_concurrent_jobs=1,
+                axes_config_path=axes_config_path,
+                storage=request.app.state.storage,
+            )
+            try:
+                await render_in_request(
+                    pool,
+                    batch_id,
+                    slots=render_slots,
+                    timeout_seconds=GENERATE_TIMEOUT_SECONDS,
+                )
+            except TimeoutError as e:
+                raise HTTPException(status_code=504, detail="render timeout (>60s)") from e
+
+        deadline = asyncio.get_running_loop().time() + GENERATE_TIMEOUT_SECONDS
         while asyncio.get_running_loop().time() < deadline:
             batch_row = get_batch(db, tenant_id, batch_id)
             if batch_row is None:

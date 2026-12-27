@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 import warnings
 from dataclasses import dataclass, field
@@ -61,6 +62,16 @@ def _get_api_docs() -> bool:
     return _flag("EIKON_API_DOCS")
 
 
+def _get_batch_job() -> str | None:
+    """Job que arma los lotes 'server' (EIKON_BATCH_JOB); sin él los arma la web."""
+    value = os.environ.get("EIKON_BATCH_JOB", "").strip()
+    if not value:
+        return None
+    if not re.fullmatch(r"projects/[^/\s]+/locations/[^/\s]+/jobs/[^/\s:]+", value):
+        raise ValueError("EIKON_BATCH_JOB debe ser projects/P/locations/R/jobs/NOMBRE")
+    return value
+
+
 def _get_db_url() -> str | None:
     """Lee DATABASE_URL del env.
 
@@ -87,6 +98,7 @@ class Settings:
     job_timeout_seconds: int = field(default_factory=_get_job_timeout)
     public_registration: bool = field(default_factory=_get_public_registration)
     api_docs: bool = field(default_factory=_get_api_docs)
+    batch_job: str | None = field(default_factory=_get_batch_job)
     publication_vault_key: str | None = field(
         default_factory=lambda: os.environ.get("EIKON_PUBLICATION_VAULT_KEY"), repr=False
     )
